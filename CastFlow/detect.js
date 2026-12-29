@@ -45,10 +45,28 @@
       return {url: u.href, type: mime, title: title || "Video"};
     } catch { return null; }
   }
+  function subtitleTracks(v) {
+    const base = v.baseURI || document.baseURI;
+    const tracks = [];
+    for (const t of v.querySelectorAll("track")) {
+      const kind = (t.getAttribute("kind") || "subtitles").toLowerCase();
+      if (!["subtitles", "captions"].includes(kind)) continue;
+      try {
+        const u = new URL(t.getAttribute("src") || "", t.baseURI || base);
+        if (!["http:", "https:"].includes(u.protocol) || u.username || u.password || !/\.vtt$/i.test(u.pathname)) continue;
+        tracks.push({url: u.href, label: t.getAttribute("label") || "Subtitles", language: t.getAttribute("srclang") || ""});
+      } catch {}
+    }
+    return tracks.slice(0, 20);
+  }
+  function declaredLive(node) {
+    return (node?.getAttribute?.("data-cast-stream-type") || "").toLowerCase() === "live";
+  }
   function scan(force = false) {
     const found = new Map();
     const diagnostics = {videos: 0, playing: 0, protected: 0, browserOnly: 0, unsupported: 0, waiting: 0};
     const {videos, links, alternatives} = mediaElements();
+    const browserPlayers = [];
     for (const v of videos) {
       if (!watched.has(v)) {
         watched.add(v);
@@ -60,7 +78,7 @@
       diagnostics.videos++;
       if (v.paused === false && !v.ended) diagnostics.playing++;
       if (encrypted.has(v) || v.mediaKeys || v.webkitKeys) { diagnostics.protected++; continue; }
-      if (v.srcObject) { diagnostics.browserOnly++; continue; }
+      if (v.srcObject) { diagnostics.browserOnly++; browserPlayers.push(v); continue; }
       const base = v.baseURI || document.baseURI;
       const title = v.getAttribute("aria-label") || document.title || "Video";
       const children = [...v.querySelectorAll("source")];
@@ -68,6 +86,7 @@
       const current = v.currentSrc || v.getAttribute("src");
       if (current && /^(blob|data|mediastream):/i.test(current)) {
         diagnostics.browserOnly++;
+        browserPlayers.push(v);
         continue;
       }
       const absolute = raw => { try { return new URL(raw, base).href; } catch { return ""; } };
@@ -75,19 +94,10 @@
       const entries = current ? [[current, matching?.type || matching?.getAttribute("type") || v.getAttribute("type")]] :
         children.map(s => [s.getAttribute("src"), s.getAttribute("type")]);
       let usable = false;
-      const tracks = [];
-      for (const t of v.querySelectorAll("track")) {
-        const kind = (t.getAttribute("kind") || "subtitles").toLowerCase();
-        if (!["subtitles", "captions"].includes(kind)) continue;
-        try {
-          const u = new URL(t.getAttribute("src") || "", t.baseURI || base);
-          if (!["http:", "https:"].includes(u.protocol) || u.username || u.password || !/\.vtt$/i.test(u.pathname)) continue;
-          tracks.push({url: u.href, label: t.getAttribute("label") || "Subtitles", language: t.getAttribute("srclang") || ""});
-        } catch {}
-      }
+      const tracks = subtitleTracks(v);
       for (const [url, type] of entries) {
         const c = candidate(url, type, title, base);
-        if (c) { usable = true; found.set(c.url, {...c, tracks: tracks.slice(0, 20)}); }
+        if (c) { usable = true; found.set(c.url, {...c, tracks, live: declaredLive(v) || declaredLive(matching)}); }
       }
       if (!usable) {
         if (entries.some(([url]) => !!url)) diagnostics.unsupported++;
@@ -113,7 +123,16 @@
         const name = (link.getAttribute("title") || link.textContent || "").trim().slice(0, 80);
         const c = candidate(link.getAttribute("href"), type,
           "Published alternative: " + (name || "Video"), link.baseURI || document.baseURI);
-        if (c && !found.has(c.url)) found.set(c.url, {...c, tracks: []});
+        if (c && !found.has(c.url)) {
+          const forID = link.getAttribute("data-cast-for");
+          // Never attach captions from a different player. If there are multiple
+          // players the publisher must identify the matching video by element ID.
+          const associated = forID ? [...videos].filter(v => v.getAttribute("id") === forID) :
+            videos.size === 1 && browserPlayers.length === 1 ? browserPlayers : [];
+          const player = associated.length === 1 ? associated[0] : null;
+          found.set(c.url, {...c, tracks: player ? subtitleTracks(player) : [],
+            live: declaredLive(link) || declaredLive(player)});
+        }
       }
     }
     const items = [...found.values()].slice(0, 40);

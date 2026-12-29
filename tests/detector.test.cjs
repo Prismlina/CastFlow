@@ -162,3 +162,64 @@ test('rejects untyped, HTML, blob and credential-containing alternatives', () =>
   ]);
   assert.equal(page.items().length,0);
 });
+
+test('associates published browser alternative with its explicitly named player captions', () => {
+  const cue = {getAttribute: key => ({src:'english.vtt',kind:'captions', label:'English', srclang:'en'}[key] ?? null)};
+  const first = video({current:'blob:https://example.test/a', tracks:[cue]});
+  first.getAttribute = k => k === 'id' ? 'first' : null;
+  const second = video({current:'blob:https://example.test/b'});
+  second.getAttribute = k => k === 'id' ? 'second' : null;
+  const attrs = {href:'stream.m3u8',type:'application/vnd.apple.mpegurl',title:'Live program', 'data-cast-for':'first','data-cast-stream-type':'live'};
+  const link = {getAttribute: k => attrs[k] ?? null};
+  const page = webpage([first,second], [], [], [link]);
+  assert.equal(page.items().length,1);
+  assert.equal(page.items()[0].live,true);
+  assert.equal(page.items()[0].tracks[0].url,'https://example.test/watch/english.vtt');
+  attrs['data-cast-for'] = 'missing'; page.tick();
+  assert.equal(page.items()[0].tracks.length,0);
+  delete attrs['data-cast-for']; page.tick();
+  assert.equal(page.items()[0].tracks.length,0);
+  page.event('encrypted',first);
+  assert.equal(page.items().length,0);
+});
+
+test('one browser-only player can use its explicit alternate and declared captions', () => {
+  const cue = {getAttribute:k=>({src:'caption.vtt',kind:'subtitles'}[k]??null)};
+  const v=video({current:'blob:https://example.test/temporary',tracks:[cue]});
+  const page=webpage([v], [], [], [alternative('published.m3u8','application/x-mpegurl')]);
+  assert.equal(page.items()[0].tracks[0].url,'https://example.test/watch/caption.vtt');
+});
+
+test('bundled browser demo creates a blob and publishes its own HLS alternate only after play', () => {
+  const template = fs.readFileSync(path.join(__dirname,'../relay-sample/browser-demo.html'),'utf8');
+  const media = fs.readFileSync(path.join(__dirname,'../relay-sample/browser-demo.mp4'));
+  assert.ok(media.length > 10000);
+  assert.equal(media.subarray(4,8).toString(),'ftyp');
+  const html = template.replace('__VIDEO_BASE64__',media.toString('base64'))
+    .replace('__CAPTIONS_BASE64__',Buffer.from('WEBVTT\n\n00:00:00.500 --> 00:00:04.000\nTest').toString('base64'));
+  const script=html.match(/<script>([\s\S]+)<\/script>/)[1];
+  const handlers={}, links=[], status={};
+  const v=video();
+  const tracks=[];
+  v.getAttribute = key => ({id:'fixture-video',src:v.src}[key]??null);
+  v.addEventListener = (name, fn) => {handlers[name]=fn;};
+  v.appendChild = item => tracks.push(item);
+  v.querySelectorAll = tag => tag==='track' ? tracks : [];
+  function element() {return {setAttribute(k,x){this[k]=x;},getAttribute(k){return this[k]??null;}};}
+  const doc = {getElementById(id){return id==='fixture-video'?v:id==='status'?status:links.find(x=>x.id===id);},
+    createElement:()=>element(),head:{appendChild:x=>links.push(x)}};
+  vm.runInNewContext(script,{document:doc,URL,Blob,Uint8Array,atob});
+  assert.ok(v.src.startsWith('blob:'));
+  assert.equal(tracks[0].kind,'subtitles');
+  assert.equal(links.length,0);
+  const page = webpage([v],[],[],links);
+  assert.equal(page.diagnostics().browserOnly,1);
+  assert.equal(page.items().length,0);
+  handlers.play(); page.tick();
+  assert.equal(page.items().length,1);
+  assert.equal(page.items()[0].url,'https://castflow.invalid/relay-sample/stream.m3u8');
+  assert.equal(page.items()[0].type,'application/x-mpegurl');
+  assert.equal(page.items()[0].tracks.length,0); // browser-only blob caption isn't exported
+  handlers.play(); assert.equal(links.length,1);
+  URL.revokeObjectURL(v.src); URL.revokeObjectURL(tracks[0].src);
+});

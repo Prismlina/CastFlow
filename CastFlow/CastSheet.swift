@@ -7,6 +7,7 @@ struct CastSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var tracks: [SubtitleTrack] = []
     @State private var selectedID: String = ""
+    @State private var live = false
     @State private var imported: ImportedSubtitle?
     @State private var showImporter = false
     @State private var link = ""
@@ -32,6 +33,10 @@ struct CastSheet: View {
                             Spacer()
                             NativeCastButton().frame(width: 44, height: 44)
                         }
+                    }
+                    if media.adaptive && media.id != MediaSource.relayDemo.id {
+                        Toggle("Live broadcast", isOn: $live)
+                        Text("Turn on only for a live HLS or DASH source authorized for direct playback.").font(.caption).foregroundStyle(.secondary)
                     }
                     Divider()
                     Label("TV subtitles", systemImage: "captions.bubble").font(.headline)
@@ -62,8 +67,8 @@ struct CastSheet: View {
                     }
                     Button { showImporter = true } label: { Label("Import SRT or VTT file", systemImage: "doc.badge.plus") }
                         .buttonStyle(.bordered)
-                    if media.id == MediaSource.demo.id {
-                        Button { imported = SubtitleFile.demo; selectedID = "__local__"; errorText = nil } label: {
+                    if media.id == MediaSource.demo.id || media.id == MediaSource.relayDemo.id {
+                        Button { imported = media.id == MediaSource.relayDemo.id ? SubtitleFile.relayDemo : SubtitleFile.demo; selectedID = "__local__"; errorText = nil } label: {
                             Label("Use built-in test captions", systemImage: "captions.bubble.fill")
                         }.buttonStyle(.bordered)
                     }
@@ -76,7 +81,7 @@ struct CastSheet: View {
                         .font(.caption).foregroundStyle(.secondary)
                     Button {
                         cast.cast(media, tracks: selectedID.isEmpty ? [] : tracks, selectedID: selectedID.isEmpty || selectedID == "__local__" ? nil : selectedID,
-                                  imported: selectedID == "__local__" ? imported : nil)
+                                  imported: selectedID == "__local__" ? imported : nil, live: live)
                         dismiss()
                     } label: {
                         Label("Cast video", systemImage: "play.rectangle.fill")
@@ -90,6 +95,10 @@ struct CastSheet: View {
         .onAppear {
             var ids = Set<String>()
             tracks = media.subtitles.filter { ids.insert($0.id).inserted }
+            live = media.isLive && media.id != MediaSource.relayDemo.id
+            if media.id == MediaSource.relayDemo.id {
+                imported = SubtitleFile.relayDemo; selectedID = "__local__"
+            }
         }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.plainText, UTType(filenameExtension: "srt") ?? .text, UTType(filenameExtension: "vtt") ?? .text]) { result in
             do {

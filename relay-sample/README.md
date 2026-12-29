@@ -1,4 +1,6 @@
-# CastFlow original HLS test pattern
-This 12-second silent test pattern was generated for CastFlow using FFmpeg's testsrc2 source. It contains no third-party movie, recording or music. Four independent three-second MPEG-TS segments contain H.264 video only.
+# CastFlow original browser/HLS test
+The 12-second silent test pattern was generated for CastFlow using FFmpeg's testsrc2 source. The four MPEG-TS segments contain H.264 video only; browser-demo.mp4 remuxes those same segments for the browser preview. No third-party movie, recording or music is included.
 
-The app bundles these five media files and serves them from a private loopback HTTP origin. The native relay fetches only those files and rewrites the playlist for the Cast receiver. The required end-to-end test checks the actual HTTP origin and relay without an external CDN, including exact segment bytes, byte ranges, HEAD and unknown-route rejection. This does not test physical Chromecast playback or browser-only streams.
+The app bundles the original playlist and segments and serves them from a private loopback HTTP origin. The local browser test creates a genuine blob URL of the MP4 in WKWebView and publishes an explicit HLS alternative only after Play. No hidden requests, browser-only media bytes or session credentials from third-party pages are extracted. The Cast sheet selects the original three English WebVTT cues automatically and serves them from the existing local subtitle server.
+
+The required CI tests check the detector and browser fixture script using a simulated DOM, the actual native HTTP media and subtitle listeners using loopback, all four segment bytes, range/HEAD, WebVTT bytes/MIME/CORS, and unknown routes. They do not prove physical device rendering or third-party site compatibility.

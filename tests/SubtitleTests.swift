@@ -81,6 +81,12 @@ struct SubtitleTests {
                     "#EXTM3U\n#EXT-X-BYTERANGE:10@0\nseg.mp4", "#EXTM3U\nseg.ts?token=abc"] {
             precondition((try? HLSRelayPolicy.rewrite(Data(bad.utf8), from: root) { _ in "/test" }) == nil)
         }
+        precondition(MediaSource(raw: "https://example.test/live.m3u8", live: true)?.isLive == true)
+        precondition(MediaSource(raw: "https://example.test/clip.mp4", live: true)?.isLive == false)
+        precondition(MediaSource.relayDemo.isLive == false)
+        let relayCaptions = try SubtitleFile.prepare(SubtitleFile.relayDemo.data, fileExtension: "vtt")
+        precondition(relayCaptions == SubtitleFile.relayDemo.data)
+        precondition(String(decoding: relayCaptions, as: UTF8.self).contains("English subtitles are on!"))
         print("Media formats, subtitle conversion, validation, local relay HTTP and HLS routing tests passed")
     }
 }

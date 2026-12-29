@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob:; base-uri 'none'">
+<title>CastFlow browser-only test</title>
+<style>body{background:#11151d;color:#eef6fa;font:17px system-ui;margin:24px}video{width:100%;border-radius:12px;background:black}p{line-height:1.55;color:#bbc7d1}h1{font-size:24px}</style>
+</head><body><h1>Browser-only video test</h1>
+<p>Play the 12-second silent test pattern, then tap Videos in CastFlow. Select its published HLS alternative to cast with English captions.</p>
+<video id="fixture-video" controls playsinline preload="metadata"></video>
+<p id="status">Preparing browser-only video…</p>
+<script>
+(() => {
+  const video = document.getElementById("fixture-video");
+  const bytes = value => Uint8Array.from(atob(value), c => c.charCodeAt(0));
+  const media = URL.createObjectURL(new Blob([bytes("__VIDEO_BASE64__")], {type:"video/mp4"}));
+  const captions = URL.createObjectURL(new Blob([bytes("__CAPTIONS_BASE64__")], {type:"text/vtt"}));
+  const track = document.createElement("track");
+  track.kind = "subtitles"; track.label = "English"; track.srclang = "en"; track.src = captions; track.default = true;
+  video.appendChild(track);
+  video.src = media;
+  video.addEventListener("play", () => {
+    if (document.getElementById("fixture-alternative")) return;
+    const link = document.createElement("link");
+    link.id = "fixture-alternative"; link.rel = "alternate"; link.type = "application/vnd.apple.mpegurl";
+    link.href = "https://castflow.invalid/relay-sample/stream.m3u8";
+    link.title = "CastFlow browser test with English captions";
+    link.setAttribute("data-cast-for", "fixture-video");
+    document.head.appendChild(link);
+    document.getElementById("status").textContent = "Browser blob playing. HLS alternative published. Open Videos to cast.";
+  });
+  video.addEventListener("error", () => {
+    document.getElementById("status").textContent = "Browser preview could not play. Try reopening the test.";
+  });
+  document.getElementById("status").textContent = "Ready. Tap Play to publish the HLS alternative.";
+})();
+</script></body></html>

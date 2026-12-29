@@ -22,11 +22,21 @@ final class SubtitleServer {
     func start(data: Data, completion: @escaping (Result<URL, Error>) -> Void) {
         stop()
         guard let ip = Self.wifiIPv4() else { completion(.failure(ServerError.noWifi)); return }
+        startBound(data: data, ip: ip, interface: .wifi, completion: completion)
+    }
+#if CASTFLOW_TEST
+    func startOnLoopbackForTesting(data: Data, completion: @escaping (Result<URL, Error>) -> Void) {
+        stop()
+        startBound(data: data, ip: "127.0.0.1", interface: .loopback, completion: completion)
+    }
+#endif
+    private func startBound(data: Data, ip: String, interface: NWInterface.InterfaceType,
+                            completion: @escaping (Result<URL, Error>) -> Void) {
         let token = UUID().uuidString.lowercased()
         let path = "/\(token).vtt"
         let current = generation
         let params = NWParameters.tcp
-        params.requiredInterfaceType = .wifi
+        params.requiredInterfaceType = interface
         params.requiredLocalEndpoint = .hostPort(host: NWEndpoint.Host(ip), port: .any)
         do {
             let socket = try NWListener(using: params)

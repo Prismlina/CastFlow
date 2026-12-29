@@ -71,6 +71,9 @@ enum SubtitleFile {
         return output
     }
 
+    static let relayDemo = ImportedSubtitle(data: Data("WEBVTT\n\n00:00:00.500 --> 00:00:04.000\nCastFlow: browser relay + subtitles\n\n00:00:04.000 --> 00:00:08.000\nEnglish subtitles are on!\n\n00:00:08.000 --> 00:00:11.500\nLocal Wi-Fi relay test complete.\n".utf8),
+                                           label: "CastFlow English relay captions", language: "en")
+
     static let demo = ImportedSubtitle(data: Data("WEBVTT\n\n00:00:00.000 --> 00:00:04.000\nCastFlow subtitle test — subtitles are on!\n".utf8),
                                       label: "CastFlow test captions", language: "en")
 }

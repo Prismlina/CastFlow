@@ -56,7 +56,7 @@ final class CastController: NSObject, ObservableObject, GCKRequestDelegate {
         if receiverPlayback != playback { receiverPlayback = playback }
     }
 
-    func cast(_ source: MediaSource, tracks: [SubtitleTrack] = [], selectedID: String? = nil, imported: ImportedSubtitle? = nil) {
+    func cast(_ source: MediaSource, tracks: [SubtitleTrack] = [], selectedID: String? = nil, imported: ImportedSubtitle? = nil, live: Bool = false) {
         guard client != nil else { status = "Tap the Cast icon and choose your TV box first."; return }
         guard !busy else { return }
         resetSubtitleSession()
@@ -75,7 +75,7 @@ final class CastController: NSObject, ObservableObject, GCKRequestDelegate {
                         self.busy = false; self.status = "Could not create relay link."; self.resetSubtitleSession(); return
                     }
                     self.liveRelayActive = true
-                    self.prepareSubtitles(served, tracks: unique, selectedID: selectedID, imported: imported, generation: current)
+                    self.prepareSubtitles(served, tracks: unique, selectedID: selectedID, imported: imported, live: live && source.adaptive && source.url != HLSRelayPolicy.root, generation: current)
                 case .failure(let error):
                     self.busy = false
                     self.status = "HLS relay unavailable: " + error.localizedDescription
@@ -92,18 +92,18 @@ final class CastController: NSObject, ObservableObject, GCKRequestDelegate {
                         self.busy = false; self.status = "Could not prepare local video."; self.resetSubtitleSession(); return
                     }
                     self.localVideoActive = true
-                    self.prepareSubtitles(served, tracks: unique, selectedID: selectedID, imported: imported, generation: current)
+                    self.prepareSubtitles(served, tracks: unique, selectedID: selectedID, imported: imported, live: live && source.adaptive && source.url != HLSRelayPolicy.root, generation: current)
                 case .failure(let error):
                     self.busy = false; self.status = error.localizedDescription; self.resetSubtitleSession()
                 }
             }
         } else {
-            prepareSubtitles(source, tracks: unique, selectedID: selectedID, imported: imported, generation: current)
+            prepareSubtitles(source, tracks: unique, selectedID: selectedID, imported: imported, live: live && source.adaptive && source.url != HLSRelayPolicy.root, generation: current)
         }
     }
 
     private func prepareSubtitles(_ source: MediaSource, tracks unique: [SubtitleTrack],
-                                  selectedID: String?, imported: ImportedSubtitle?, generation current: UUID) {
+                                  selectedID: String?, imported: ImportedSubtitle?, live: Bool, generation current: UUID) {
         if let imported {
             status = "Preparing imported subtitle…"
             subtitleServer.start(data: imported.data) { [weak self] result in
@@ -114,22 +114,22 @@ final class CastController: NSObject, ObservableObject, GCKRequestDelegate {
                         self.busy = false; self.status = "Could not prepare subtitle link."; self.resetSubtitleSession(); return
                     }
                     self.localSubtitleActive = true
-                    self.load(source, tracks: [track] + unique, selectedID: track.id)
+                    self.load(source, tracks: [track] + unique, selectedID: track.id, live: live)
                 case .failure(let error):
                     self.busy = false; self.status = error.localizedDescription; self.resetSubtitleSession()
                 }
             }
         } else {
-            load(source, tracks: unique, selectedID: selectedID)
+            load(source, tracks: unique, selectedID: selectedID, live: live)
         }
     }
 
-    private func load(_ source: MediaSource, tracks: [SubtitleTrack], selectedID: String?) {
+    private func load(_ source: MediaSource, tracks: [SubtitleTrack], selectedID: String?, live: Bool) {
         guard let client else { busy = false; resetSubtitleSession(); status = "The TV box disconnected."; return }
         let metadata = GCKMediaMetadata()
         metadata.setString(source.title, forKey: kGCKMetadataKeyTitle)
         let builder = GCKMediaInformationBuilder(contentURL: source.url)
-        builder.streamType = source.adaptive ? .none : .buffered
+        builder.streamType = live ? .live : (source.adaptive ? .none : .buffered)
         builder.contentType = source.mime
         builder.metadata = metadata
         var mediaTracks: [GCKMediaTrack] = []
@@ -182,11 +182,11 @@ final class CastController: NSObject, ObservableObject, GCKRequestDelegate {
     }
     func request(_ request: GCKRequest, didFailWithError error: GCKError) {
         if request === pendingTrack {
-            pendingTrack = nil; status = "TV could not activate subtitles. Try a reachable WebVTT link."; return
+            pendingTrack = nil; status = "TV could not activate subtitles (Cast error \((error as NSError).code)). Try a reachable WebVTT link."; return
         }
         guard request === pendingRequest else { return }
         busy = false; pendingRequest = nil; resetSubtitleSession()
-        status = "Could not load this video or subtitle. The receiver may not support or be able to access the link."
+        status = "TV rejected the load (Cast error \((error as NSError).code)). Check the format, receiver access and subtitles."
     }
     func request(_ request: GCKRequest, didAbortWith abortReason: GCKRequestAbortReason) {
         if request === pendingTrack { pendingTrack = nil; status = "Subtitle selection was not confirmed."; return }

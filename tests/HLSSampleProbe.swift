@@ -13,11 +13,12 @@ struct HLSSampleProbe {
     }
     @MainActor static func main() async {
         let server = HLSRelayServer()
+        let subtitleServer = SubtitleServer()
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 30
         config.timeoutIntervalForResource = 35
         let client = URLSession(configuration: config)
-        defer { client.invalidateAndCancel(); server.stop() }
+        defer { client.invalidateAndCancel(); server.stop(); subtitleServer.stop() }
         do {
             print("Starting native relay against the original bundled HLS fixture via a private HTTP origin.")
             let fixture = URL(fileURLWithPath: "relay-sample", isDirectory: true)
@@ -32,6 +33,10 @@ struct HLSSampleProbe {
                 let (data, response) = try await client.data(for: request)
                 guard let http = response as? HTTPURLResponse else { throw Failed(reason: "Non-HTTP relay response") }
                 return (data, http)
+            }
+            let captions = SubtitleFile.relayDemo.data
+            let subtitleURL: URL = try await withCheckedThrowingContinuation { continuation in
+                subtitleServer.startOnLoopbackForTesting(data: captions) { continuation.resume(with: $0) }
             }
             let (playlist, response) = try await get(root)
             try require(response.statusCode == 200, "Relay playlist HTTP status was \(response.statusCode)")
@@ -54,11 +59,20 @@ struct HLSSampleProbe {
             }
             let (_, denied) = try await get(URL(string: "/not-an-approved-route", relativeTo: root)!.absoluteURL)
             try require(denied.statusCode == 404, "Unexpected route was not rejected")
+            let (vtt, vttResponse) = try await get(subtitleURL)
+            try require(vttResponse.statusCode == 200 && vtt == captions, "Subtitle relay bytes did not match")
+            try require(vttResponse.value(forHTTPHeaderField: "Content-Type")?.contains("text/vtt") == true, "Incorrect subtitle MIME")
+            try require(vttResponse.value(forHTTPHeaderField: "Access-Control-Allow-Origin") == "*", "Subtitle CORS missing")
+            let (emptySubtitle, subtitleHead) = try await get(subtitleURL, method: "HEAD")
+            try require(emptySubtitle.isEmpty && subtitleHead.statusCode == 200, "Subtitle HEAD failed")
+            let (_, deniedSubtitle) = try await get(URL(string: "/not-a-subtitle", relativeTo: subtitleURL)!.absoluteURL)
+            try require(deniedSubtitle.statusCode == 404, "Unexpected subtitle route was not rejected")
+            print("SUBTITLE RELAY END-TO-END PASSED: timed WebVTT bytes, MIME, CORS, HEAD and unknown-route rejection.")
             print("HLS RELAY END-TO-END PASSED: local HTTP origin playlist, four segments, byte range, HEAD and unknown-route rejection.")
         } catch {
             print("HLS RELAY END-TO-END FAILED: \(error.localizedDescription) [\(error)]")
             // Cleanup before exiting, with a nonzero CI result.
-            client.invalidateAndCancel(); server.stop()
+            client.invalidateAndCancel(); server.stop(); subtitleServer.stop()
             exit(1)
         }
     }

@@ -170,6 +170,13 @@ struct ContentView: View {
                 Text("Test connection").font(.headline).padding(.top, 8)
                 sourceRow(.demo)
                 sourceRow(.relayDemo)
+                Button {
+                    browser.openBrowserRelayTest(); tab = 0
+                } label: {
+                    Label("Browser-only test with subtitles", systemImage: "play.rectangle.on.rectangle")
+                        .frame(maxWidth: .infinity)
+                }.buttonStyle(.bordered)
+                Text("Play the original test in the browser, then open Videos and choose its published HLS alternative. English test captions are selected automatically.").font(.caption).foregroundStyle(.secondary)
                 Text("HLS relay experiment: serves segments of our bundled original silent test pattern over local HTTP. No browser stream extraction.").font(.caption).foregroundStyle(.secondary)
                 Text(cast.status).font(.footnote).foregroundStyle(.secondary)
                 if !cast.receiverPlayback.isEmpty { Text(cast.receiverPlayback).font(.footnote).foregroundStyle(.secondary) }
@@ -187,7 +194,7 @@ struct ContentView: View {
                 }
                 VStack(alignment: .leading, spacing: 5) {
                     Text(source.title).font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(2)
-                    Text("\(source.format) · \(source.host)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text("\(source.format)\(source.isLive ? " · Live" : "") · \(source.host)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     if !source.subtitles.isEmpty { Text("\(source.subtitles.count) subtitle track(s)").font(.caption2).foregroundStyle(accent) }
                 }
                 Spacer()

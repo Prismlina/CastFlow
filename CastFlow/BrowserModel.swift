@@ -69,6 +69,21 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         webView.load(URLRequest(url: u))
     }
 
+    // A real browser-only blob video of our own test pattern. The page publishes
+    // a separate HLS representation; the browser detector must find that only.
+    func openBrowserRelayTest() {
+        guard let directory = Bundle.main.url(forResource: "relay-sample", withExtension: nil),
+              let template = try? String(contentsOf: directory.appendingPathComponent("browser-demo.html"), encoding: .utf8),
+              let video = try? Data(contentsOf: directory.appendingPathComponent("browser-demo.mp4")) else {
+            notice = "Bundled browser test is missing."; return
+        }
+        let html = template.replacingOccurrences(of: "__VIDEO_BASE64__", with: video.base64EncodedString())
+            .replacingOccurrences(of: "__CAPTIONS_BASE64__", with: SubtitleFile.relayDemo.data.base64EncodedString())
+        queuedNavigation = nil
+        address = "CastFlow browser relay test"
+        webView.loadHTMLString(html, baseURL: URL(string: "https://castflow.invalid/"))
+    }
+
     func setAdBlock(_ enabled: Bool) {
         adBlockEnabled = enabled
         UserDefaults.standard.set(enabled, forKey: "castflow.adblock")
@@ -140,7 +155,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
             let tracks = ($0["tracks"] as? [[String: String]] ?? []).prefix(20).compactMap {
                 SubtitleTrack(raw: $0["url"] ?? "", label: $0["label"] ?? "", language: $0["language"] ?? "")
             }
-            return MediaSource(raw: raw, title: $0["title"] as? String ?? "", type: $0["type"] as? String ?? "", subtitles: tracks)
+            return MediaSource(raw: raw, title: $0["title"] as? String ?? "", type: $0["type"] as? String ?? "", subtitles: tracks, live: $0["live"] as? Bool ?? false)
         }, body["diagnostics"] as? [String: Int] ?? [:])
         refreshSources()
     }
@@ -158,10 +173,10 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         let status: String
         if !updated.isEmpty {
             status = "\(updated.count) compatible video link(s) found. Select one to cast."
-        } else if count("browserOnly") > 0 {
-            status = "A browser-only video was found, but the page does not publish a supported alternate media link. The TV cannot load the browser-only stream directly."
         } else if count("protected") > 0 {
             status = "This page has a protected video. Use its official casting feature."
+        } else if count("browserOnly") > 0 {
+            status = "Browser-only video detected. No publisher-provided compatible alternative was found. Use the provider’s official Cast feature."
         } else if count("unsupported") > 0 {
             status = "A video is present, but no recognized directly accessible MP4, HLS, DASH or WebM link is available."
         } else if count("videos") > 0 {

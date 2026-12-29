@@ -5,6 +5,7 @@ struct MediaSource: Identifiable, Hashable {
     let title: String
     let mime: String
     let subtitles: [SubtitleTrack]
+    let isLive: Bool
     var id: String { url.absoluteString }
     var format: String {
         switch mime {
@@ -40,9 +41,10 @@ struct MediaSource: Identifiable, Hashable {
         url = localFile
         title = String(localFile.deletingPathExtension().lastPathComponent.prefix(120))
         subtitles = []
+        isLive = false
     }
 
-    init?(raw: String, title: String = "", type: String = "", subtitles: [SubtitleTrack] = []) {
+    init?(raw: String, title: String = "", type: String = "", subtitles: [SubtitleTrack] = [], live: Bool = false) {
         guard raw.count <= 8192,
               let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
               ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
@@ -60,6 +62,7 @@ struct MediaSource: Identifiable, Hashable {
         }
         self.url = url
         self.subtitles = subtitles
+        self.isLive = live && (mime == "application/x-mpegURL" || mime == "application/dash+xml")
         let label = title.trimmingCharacters(in: .whitespacesAndNewlines)
         self.title = label.isEmpty ? (url.lastPathComponent.isEmpty ? host : url.lastPathComponent) : String(label.prefix(120))
     }
