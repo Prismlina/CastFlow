@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob:; base-uri 'none'; form-action 'none'">
+<title>CastFlow browser media bridge</title>
+<style>body{background:#11151d;color:#eef6fa;font:17px system-ui;margin:24px}video{width:100%;border-radius:12px;background:black}p{line-height:1.55;color:#bbc7d1}h1{font-size:24px}</style>
+</head><body><h1>Browser media bridge</h1>
+<p>This original silent video exists as a browser blob. It has no published HLS or MP4 link. Cast the test using the native button below.</p>
+<video id="fixture-video" controls playsinline preload="metadata"></video>
+<script>
+(() => {
+  const bytes = value => Uint8Array.from(atob(value), c => c.charCodeAt(0));
+  const blob = new Blob([bytes("__VIDEO_BASE64__")], {type:"video/mp4"});
+  const captions = new Blob([bytes("__CAPTIONS_BASE64__")], {type:"text/vtt"});
+  const video = document.getElementById("fixture-video");
+  const track = document.createElement("track");
+  track.kind = "subtitles"; track.label = "English"; track.srclang = "en";
+  track.src = URL.createObjectURL(captions); track.default = true;
+  video.appendChild(track);
+  video.src = URL.createObjectURL(blob);
+  // Cooperative, app-owned producer. Never reads arbitrary DOM players or fetches URLs.
+  Object.defineProperty(window, "castFlowBridge", {value: Object.freeze({
+    describe() { return {size:blob.size, blobOnly:video.src.startsWith("blob:"), hasAlternate:!!document.querySelector('link[rel~="alternate"],a[href]')}; },
+    async read(offset, length) {
+      if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 ||
+          length <= 0 || length > 32768 || offset + length > blob.size) throw new RangeError("Invalid range");
+      const data = new Uint8Array(await blob.slice(offset, offset + length).arrayBuffer());
+      let text = "";
+      for (let i=0;i<data.length;i++) text += String.fromCharCode(data[i]);
+      return btoa(text);
+    }
+  }), writable:false, configurable:false});
+})();
+</script></body></html>

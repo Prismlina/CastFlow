@@ -1,9 +1,12 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import WebKit
 
 struct ContentView: View {
     @StateObject private var browser = BrowserModel()
     @StateObject private var cast = CastController()
+    @StateObject private var bridge = BrowserBridgePage()
+    @State private var showBridgeTest = false
     @State private var tab = 0
     @State private var directURL = ""
     @State private var directType = ""
@@ -21,7 +24,8 @@ struct ContentView: View {
             Divider()
             // Keep the browser alive while switching sections.
             ZStack {
-                browserPane.opacity(tab == 0 ? 1 : 0).allowsHitTesting(tab == 0).accessibilityHidden(tab != 0)
+                browserPane.opacity(tab == 0 && !showBridgeTest ? 1 : 0).allowsHitTesting(tab == 0 && !showBridgeTest).accessibilityHidden(tab != 0 || showBridgeTest)
+                if showBridgeTest { bridgePane.opacity(tab == 0 ? 1 : 0).allowsHitTesting(tab == 0).accessibilityHidden(tab != 0) }
                 if tab == 1 { sourcesPane }
                 if tab == 2 { settingsPane }
             }
@@ -64,6 +68,32 @@ struct ContentView: View {
             Spacer()
             NativeCastButton().frame(width: 44, height: 44)
         }.padding(.horizontal, 18).padding(.vertical, 10)
+    }
+
+    private var bridgePane: some View {
+        VStack(spacing: 12) {
+            HStack {
+                Text("Browser-only bridge test").font(.headline)
+                Spacer()
+                Button("Close") {
+                    if cast.browserBridgeActive || cast.busy { cast.stop() }
+                    bridge.reset(); showBridgeTest = false
+                }
+            }.padding(.horizontal, 16).padding(.top, 12)
+            BridgeTestSurface(page: bridge)
+            Text(bridge.status).font(.caption).foregroundStyle(.secondary)
+                .padding(.horizontal, 16)
+            Button {
+                cast.castBrowserBridge(bridge)
+            } label: {
+                Label("Cast browser video + subtitles", systemImage: "play.rectangle.fill")
+                    .frame(maxWidth: .infinity).padding(.vertical, 7)
+            }.buttonStyle(.borderedProminent).tint(accent).foregroundStyle(.black)
+                .disabled(!bridge.ready || !cast.connected || cast.busy)
+                .padding(.horizontal, 16)
+            Text("Keep this test page open while casting.").font(.caption).foregroundStyle(.secondary)
+                .padding(.bottom, 12)
+        }.background(background)
     }
 
     private var browserPane: some View {
@@ -168,6 +198,14 @@ struct ContentView: View {
                     .disabled(MediaSource(raw: directURL, type: directType) == nil)
                 Text("Use a direct MP4, HLS, DASH or WebM link accessible by the TV. Select its known format for links without a file extension. This does not turn a webpage into a video stream.").font(.caption).foregroundStyle(.secondary)
                 Text("Test connection").font(.headline).padding(.top, 8)
+                Button {
+                    if cast.browserBridgeActive || cast.busy { cast.stop() }
+                    bridge.openBundledTest(); showBridgeTest = true; tab = 0
+                } label: {
+                    Label("Browser-only bridge (no alternate)", systemImage: "play.rectangle.on.rectangle")
+                        .frame(maxWidth: .infinity)
+                }.buttonStyle(.borderedProminent)
+                Text("Uses an original browser blob, with no published video link. Keep CastFlow open.").font(.caption).foregroundStyle(.secondary)
                 sourceRow(.demo)
                 sourceRow(.relayDemo)
                 Button {
@@ -235,6 +273,9 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(cast.status).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
             if !cast.receiverPlayback.isEmpty { Text(cast.receiverPlayback).font(.caption2).foregroundStyle(accent).lineLimit(2) }
+            if cast.browserBridgeActive {
+                Text("Browser bridge active • Keep test open").font(.caption2).foregroundStyle(accent)
+            }
             if cast.liveRelayActive {
                 Text("HLS test relay active • Keep CastFlow open").font(.caption2).foregroundStyle(accent)
             }
@@ -303,3 +344,9 @@ struct ContentView: View {
     }
 }
 
+
+private struct BridgeTestSurface: UIViewRepresentable {
+    let page: BrowserBridgePage
+    func makeUIView(context: Context) -> WKWebView { page.webView }
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+}

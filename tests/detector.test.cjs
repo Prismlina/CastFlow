@@ -223,3 +223,29 @@ test('bundled browser demo creates a blob and publishes its own HLS alternate on
   handlers.play(); assert.equal(links.length,1);
   URL.revokeObjectURL(v.src); URL.revokeObjectURL(tracks[0].src);
 });
+
+test('dedicated blob bridge supplies exact bounded bytes without publishing an alternate', async () => {
+  const template = fs.readFileSync(path.join(__dirname,'../relay-sample/bridge-demo.html'),'utf8');
+  const media = fs.readFileSync(path.join(__dirname,'../relay-sample/browser-demo.mp4'));
+  const html = template.replace('__VIDEO_BASE64__',media.toString('base64'))
+    .replace('__CAPTIONS_BASE64__',Buffer.from('WEBVTT\n\n00:00:00.500 --> 00:00:04.000\nTest').toString('base64'));
+  const script=html.match(/<script>([\s\S]+)<\/script>/)[1];
+  const window={}, v={appendChild(){}};
+  const document={getElementById:()=>v,createElement:()=>({}),querySelector:()=>null};
+  vm.runInNewContext(script,{window,document,URL,Blob,Uint8Array,atob,btoa});
+  const provider=window.castFlowBridge;
+  const meta=provider.describe();
+  assert.equal(meta.blobOnly,true);
+  assert.equal(meta.hasAlternate,false);
+  assert.equal(meta.size,media.length);
+  const chunks=[];
+  for(let offset=0;offset<media.length;offset+=32768) {
+    chunks.push(Buffer.from(await provider.read(offset,Math.min(32768,media.length-offset)),'base64'));
+  }
+  assert.deepEqual(Buffer.concat(chunks),media);
+  assert.deepEqual(Buffer.from(await provider.read(32760,16),'base64'),media.subarray(32760,32776));
+  for (const [offset,length] of [[-1,1],[0,32769],[media.length,1],[2,0],[0.2,1]]) {
+    await assert.rejects(provider.read(offset,length), /Invalid range/);
+  }
+  URL.revokeObjectURL(v.src);
+});

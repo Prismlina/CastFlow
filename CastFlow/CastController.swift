@@ -19,6 +19,8 @@ final class CastController: NSObject, ObservableObject, GCKRequestDelegate {
     private let subtitleServer = SubtitleServer()
     private let mediaFileServer = MediaFileServer()
     private let hlsRelayServer = HLSRelayServer()
+    private let browserBridgeServer = BrowserBridgeServer()
+    @Published private(set) var browserBridgeActive = false
     private var loadGeneration = UUID()
     private var timer: Timer?
 
@@ -99,6 +101,31 @@ final class CastController: NSObject, ObservableObject, GCKRequestDelegate {
             }
         } else {
             prepareSubtitles(source, tracks: unique, selectedID: selectedID, imported: imported, live: live && source.adaptive && source.url != HLSRelayPolicy.root, generation: current)
+        }
+    }
+
+    func castBrowserBridge(_ page: BrowserBridgePage) {
+        guard client != nil else { status = "Connect to your TV box first."; return }
+        guard !busy, page.ready else { return }
+        resetSubtitleSession()
+        let current = loadGeneration
+        busy = true; status = "Starting browser media bridge…"
+        browserBridgeServer.start(size: page.size, reader: { [weak page] offset, length, completion in
+            guard let page else { completion(.failure(BrowserBridgeServer.BridgeError.readFailed)); return }
+            page.read(offset: offset, length: length, completion: completion)
+        }) { [weak self] result in
+            guard let self, self.loadGeneration == current else { return }
+            switch result {
+            case .success(let link):
+                guard let media = MediaSource(raw: link.absoluteString, title: "CastFlow · browser-only bridge test", type: "video/mp4") else {
+                    self.busy = false; self.resetSubtitleSession(); self.status = "Could not prepare browser relay."; return
+                }
+                self.browserBridgeActive = true
+                self.prepareSubtitles(media, tracks: [], selectedID: nil, imported: SubtitleFile.relayDemo,
+                                      live: false, generation: current)
+            case .failure(let error):
+                self.busy = false; self.resetSubtitleSession(); self.status = error.localizedDescription
+            }
         }
     }
 
@@ -200,6 +227,8 @@ final class CastController: NSObject, ObservableObject, GCKRequestDelegate {
         subtitleServer.stop()
         mediaFileServer.stop()
         hlsRelayServer.stop()
+        browserBridgeServer.stop()
+        browserBridgeActive = false
         liveRelayActive = false
         localVideoActive = false
         pendingTrack = nil

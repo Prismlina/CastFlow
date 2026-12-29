@@ -26,6 +26,10 @@ jobs:
         run: |
           swiftc -D CASTFLOW_TEST CastFlow/HLSRelayPolicy.swift CastFlow/HLSRelayServer.swift CastFlow/HLSFixtureOrigin.swift CastFlow/MediaFileHTTP.swift CastFlow/SubtitleServer.swift CastFlow/SubtitleHTTP.swift CastFlow/SubtitleTrack.swift tests/HLSSampleProbe.swift -o /tmp/castflow-hls-probe
           /tmp/castflow-hls-probe
+      - name: Test real WebKit browser media bridge (required)
+        run: |
+          swiftc -D CASTFLOW_TEST CastFlow/BrowserBridgePage.swift CastFlow/BrowserBridgeServer.swift CastFlow/MediaFileHTTP.swift CastFlow/SubtitleServer.swift CastFlow/SubtitleHTTP.swift CastFlow/SubtitleTrack.swift tests/BrowserBridgeProbe.swift -o /tmp/castflow-browser-bridge
+          /tmp/castflow-browser-bridge
       - name: Generate project
         run: xcodegen generate
       - name: Resolve Google Cast SDK
@@ -47,6 +51,7 @@ jobs:
           test -d dist/Payload/CastFlow.app/Frameworks
           test -f dist/Payload/CastFlow.app/detect.js
           test -f dist/Payload/CastFlow.app/ad-rules.json
+          test -f dist/Payload/CastFlow.app/relay-sample/bridge-demo.html
           test -f dist/Payload/CastFlow.app/relay-sample/browser-demo.html
           test -f dist/Payload/CastFlow.app/relay-sample/browser-demo.mp4
           test -f dist/Payload/CastFlow.app/relay-sample/stream.m3u8
