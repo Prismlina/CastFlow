@@ -1,0 +1,63 @@
+name: Build CastFlow IPA (free macOS)
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+      - name: Show Xcode version
+        run: xcodebuild -version
+      - name: Install XcodeGen
+        run: command -v xcodegen || brew install xcodegen
+      - name: Test video detector
+        run: node --test tests/detector.test.cjs
+      - name: Test subtitle conversion and HTTP response
+        run: |
+          swiftc CastFlow/SubtitleTrack.swift CastFlow/SubtitleHTTP.swift tests/SubtitleTests.swift -o /tmp/castflow-subtitle-tests
+          /tmp/castflow-subtitle-tests
+      - name: Generate project
+        run: xcodegen generate
+      - name: Resolve Google Cast SDK
+        run: xcodebuild -resolvePackageDependencies -project CastFlow.xcodeproj -scheme CastFlow
+      - name: Compile device app (unsigned)
+        shell: bash
+        run: |
+          set -o pipefail
+          xcodebuild -project CastFlow.xcodeproj -scheme CastFlow -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$PWD/build" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build | tee build.log
+      - name: Package unsigned IPA
+        shell: bash
+        run: |
+          mkdir -p dist/Payload
+          cp -R build/Build/Products/Release-iphoneos/CastFlow.app dist/Payload/
+          test -f dist/Payload/CastFlow.app/CastFlow
+          test -d dist/Payload/CastFlow.app/Frameworks
+          test -f dist/Payload/CastFlow.app/detect.js
+          test -f dist/Payload/CastFlow.app/ad-rules.json
+          cd dist
+          /usr/bin/zip -qry CastFlow-unsigned.ipa Payload
+          /usr/bin/unzip -t CastFlow-unsigned.ipa
+      - name: Downloadable IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: CastFlow-iPhone
+          path: dist/CastFlow-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
+      - name: Build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: CastFlow-build-log
+          path: build.log
+          if-no-files-found: ignore
+          retention-days: 7

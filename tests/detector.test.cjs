@@ -1,0 +1,88 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const path = require('node:path');
+const code = fs.readFileSync(path.join(__dirname, '../CastFlow/detect.js'), 'utf8');
+
+function source(raw, type = '') {
+  return {src: new URL(raw, 'https://example.test/').href, type,
+    getAttribute: name => ({src: raw, type}[name] ?? null)};
+}
+function video({url = '', type = '', children = [], tracks = [], mediaKeys = null, current = ''} = {}) {
+  return {currentSrc: current, mediaKeys, getAttribute: name => ({src: url, type}[name] ?? null),
+    querySelectorAll: tag => tag === "track" ? tracks : children};
+}
+function webpage(videos) {
+  const handlers = {}, messages = [], timers = [];
+  const doc = {baseURI: 'https://example.test/watch/', title: 'Test video',
+    querySelectorAll: tag => tag === 'video' ? videos : [],
+    addEventListener: (event, fn) => {handlers[event] = fn;}};
+  vm.runInNewContext(code, {
+    document: doc, URL, Math, WeakSet, Map, JSON,
+    window: {webkit: {messageHandlers: {castFlowMedia: {postMessage: m => messages.push(JSON.parse(JSON.stringify(m)))}}}},
+    setInterval: f => timers.push(f)
+  });
+  return {items: () => messages.at(-1).items, event: (name, target) => handlers[name]({target}),
+    tick: () => timers.forEach(f => f())};
+}
+test('detects relative MP4 and HLS URLs, retains query strings', () => {
+  const page = webpage([video({url: '../clip.mp4?quality=hd'}), video({url: 'https://example.test/live.m3u8'})]);
+  assert.deepEqual(page.items().map(x=>x.url), ['https://example.test/clip.mp4?quality=hd','https://example.test/live.m3u8']);
+});
+test('recognizes extensionless typed sources and deduplicates', () => {
+  const s = source('https://example.test/stream','video/mp4');
+  const page = webpage([video({children: [s,s]}), video({children: [s]})]);
+  assert.equal(page.items().length,1);
+  assert.equal(page.items()[0].type,'video/mp4');
+});
+test('rejects blob, data, unsupported formats, and URL user credentials', () => {
+  const page = webpage(['blob:https://example.test/id','data:video/mp4,abc','https://example.test/film.mkv','https://user:pass@example.test/video.mp4'].map(url=>video({url})));
+  assert.equal(page.items().length,0);
+});
+test('ignores a video marked encrypted or with attached media keys', () => {
+  const a=video({url:'a.mp4'}), b=video({url:'b.mp4', mediaKeys:{}});
+  const page=webpage([a,b]);
+  assert.equal(page.items().length,1);
+  page.event('encrypted',a);
+  assert.equal(page.items().length,0);
+});
+test('does not expose alternate source when active player uses a blob URL', () => {
+  const page=webpage([video({current:'blob:https://example.test/abc',children:[source('clip.mp4')]})]);
+  assert.equal(page.items().length,0);
+});
+test('updates when a video appears or is removed', () => {
+  const arr = [], page = webpage(arr);
+  assert.equal(page.items().length,0);
+  arr.push(video({url:'clip.mp4'})); page.tick(); assert.equal(page.items().length,1);
+  arr.pop(); page.tick(); assert.equal(page.items().length,0);
+});
+
+test('detects relative WebVTT subtitles only for the corresponding video', () => {
+  const track = (attrs) => ({getAttribute: key => attrs[key] ?? null});
+  const first = video({url:'a.mp4', tracks:[
+    track({src:'../english.vtt?key=1', kind:'subtitles', label:'English', srclang:'en'}),
+    track({src:'https://example.test/dutch.vtt',kind:'captions', label:'Dutch',srclang:'nl'}),
+    track({src:'track.vtt',kind:'metadata'}),
+    track({src:'blob:https://example.test/private',kind:'subtitles'}),
+    track({src:'https://user:pass@example.test/private.vtt',kind:'subtitles'}),
+    track({src:'srt.srt',kind:'subtitles'})
+  ]});
+  const page=webpage([first,video({url:'b.mp4'})]);
+  assert.deepEqual(page.items()[0].tracks.map(t=>t.url), ['https://example.test/english.vtt?key=1','https://example.test/dutch.vtt']);
+  assert.equal(page.items()[0].tracks[1].language,'nl');
+  assert.equal(page.items()[1].tracks.length,0);
+  page.event('encrypted',first);
+  assert.equal(page.items().length,1);
+});
+test('adblock filters cover known domains but not lookalike domains or arbitrary videos', () => {
+  const rules = JSON.parse(fs.readFileSync(path.join(__dirname,'../CastFlow/ad-rules.json'),'utf8'));
+  const blocked = url => rules.some(r=>r.action.type==='block' && new RegExp(r.trigger['url-filter']).test(url));
+  assert.ok(rules.length >= 50);
+  assert.ok(blocked('https://doubleclick.net/banner'));
+  assert.ok(blocked('https://a.b.doubleclick.net/ads'));
+  assert.ok(blocked('https://amazon-adsystem.com/ads'));
+  assert.equal(blocked('https://doubleclick.net.evil.example/video.mp4'),false);
+  assert.equal(blocked('https://example.test/video.mp4?doubleclick.net'),false);
+  assert.ok(rules.every(r=>r.trigger['load-type'][0]==='third-party'));
+});

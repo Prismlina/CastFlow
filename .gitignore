@@ -1,0 +1,9 @@
+.DS_Store
+build/
+dist/
+*.ipa
+*.xcuserdata/
+DerivedData/
+CastFlow.xcodeproj/
+CastFlow/Info.plist
+build.log
