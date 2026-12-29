@@ -129,7 +129,7 @@ final class CastController: NSObject, ObservableObject, GCKRequestDelegate {
         busy = false; pendingRequest = nil; resetSubtitleSession()
         status = "Could not load this video or subtitle. The receiver may not support or be able to access the link."
     }
-    func request(_ request: GCKRequest, didAbortWithReason abortReason: GCKRequestAbortReason) {
+    func request(_ request: GCKRequest, didAbortWith abortReason: GCKRequestAbortReason) {
         if request === pendingTrack { pendingTrack = nil; status = "Subtitle selection was not confirmed."; return }
         guard request === pendingRequest else { return }
         busy = false; pendingRequest = nil; resetSubtitleSession()
