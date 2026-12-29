@@ -20,8 +20,13 @@ jobs:
         run: node --test tests/detector.test.cjs
       - name: Test media formats, subtitle conversion and relay HTTP response
         run: |
-          swiftc CastFlow/SubtitleTrack.swift CastFlow/SubtitleHTTP.swift CastFlow/MediaSource.swift CastFlow/MediaFileHTTP.swift tests/SubtitleTests.swift -o /tmp/castflow-subtitle-tests
+          swiftc CastFlow/SubtitleTrack.swift CastFlow/SubtitleHTTP.swift CastFlow/MediaSource.swift CastFlow/MediaFileHTTP.swift CastFlow/HLSRelayPolicy.swift tests/SubtitleTests.swift -o /tmp/castflow-subtitle-tests
           /tmp/castflow-subtitle-tests
+      - name: Probe public HLS developer sample (best effort)
+        continue-on-error: true
+        run: |
+          swiftc CastFlow/HLSRelayPolicy.swift tests/HLSSampleProbe.swift -o /tmp/castflow-hls-probe
+          /tmp/castflow-hls-probe
       - name: Generate project
         run: xcodegen generate
       - name: Resolve Google Cast SDK

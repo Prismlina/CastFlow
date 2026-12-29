@@ -11,12 +11,14 @@ final class CastController: NSObject, ObservableObject, GCKRequestDelegate {
     @Published private(set) var selectedSubtitle: String?
     @Published private(set) var localSubtitleActive = false
     @Published private(set) var localVideoActive = false
+    @Published private(set) var liveRelayActive = false
     private var pendingRequest: GCKRequest?
     private var pendingTrack: GCKRequest?
     private var requestedSubtitle: String?
     private var pendingSelection: String?
     private let subtitleServer = SubtitleServer()
     private let mediaFileServer = MediaFileServer()
+    private let hlsRelayServer = HLSRelayServer()
     private var loadGeneration = UUID()
     private var timer: Timer?
 
@@ -63,7 +65,24 @@ final class CastController: NSObject, ObservableObject, GCKRequestDelegate {
         }
         let current = loadGeneration
         busy = true
-        if source.isLocalFile {
+        if source.url == HLSRelayPolicy.root {
+            status = "Checking authorized HLS test stream…"
+            hlsRelayServer.start { [weak self] result in
+                guard let self, self.loadGeneration == current else { return }
+                switch result {
+                case .success(let link):
+                    guard let served = MediaSource(raw: link.absoluteString, title: source.title, type: source.mime) else {
+                        self.busy = false; self.status = "Could not create relay link."; self.resetSubtitleSession(); return
+                    }
+                    self.liveRelayActive = true
+                    self.prepareSubtitles(served, tracks: unique, selectedID: selectedID, imported: imported, generation: current)
+                case .failure(let error):
+                    self.busy = false
+                    self.status = "HLS relay unavailable: " + error.localizedDescription
+                    self.resetSubtitleSession()
+                }
+            }
+        } else if source.isLocalFile {
             status = "Starting local Wi-Fi video relay…"
             mediaFileServer.start(url: source.url, mime: source.mime) { [weak self] result in
                 guard let self, self.loadGeneration == current else { return }
@@ -180,6 +199,8 @@ final class CastController: NSObject, ObservableObject, GCKRequestDelegate {
         loadGeneration = UUID()
         subtitleServer.stop()
         mediaFileServer.stop()
+        hlsRelayServer.stop()
+        liveRelayActive = false
         localVideoActive = false
         pendingTrack = nil
         requestedSubtitle = nil; pendingSelection = nil

@@ -64,5 +64,6 @@ struct MediaSource: Identifiable, Hashable {
         self.title = label.isEmpty ? (url.lastPathComponent.isEmpty ? host : url.lastPathComponent) : String(label.prefix(120))
     }
 
+    static let relayDemo = MediaSource(raw: "https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_16x9/bipbop_16x9_variant.m3u8", title: "Bip Bop · HLS relay experiment")!
     static let demo = MediaSource(raw: "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4", title: "Flower · public test clip")!
 }

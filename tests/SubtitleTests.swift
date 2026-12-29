@@ -63,6 +63,24 @@ struct SubtitleTests {
             let result = relay("GET", relayPath, bad)
             precondition(!result.sendBody && String(decoding: result.header, as: UTF8.self).contains("416 Range Not Satisfiable"))
         }
-        print("Media formats, subtitle conversion, validation and local relay HTTP tests passed")
+        let root = HLSRelayPolicy.root
+        precondition(HLSRelayPolicy.allowed(root))
+        precondition(!HLSRelayPolicy.allowed(URL(string: "https://example.test/manifest.m3u8")!))
+        precondition(!HLSRelayPolicy.allowed(URL(string: root.absoluteString + "?token=abc")!))
+        let master = Data("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=400000\nvariant/playlist.m3u8\n".utf8)
+        let rewritten = try HLSRelayPolicy.rewrite(master, from: root) { "/test/" + $0.lastPathComponent }
+        precondition(String(decoding: rewritten, as: UTF8.self).contains("/test/playlist.m3u8"))
+        let media = Data("#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\nsegment.ts\n#EXT-X-ENDLIST\n".utf8)
+        let segments = try HLSRelayPolicy.rewrite(media, from: root) { "/test/" + $0.lastPathComponent }
+        precondition(String(decoding: segments, as: UTF8.self).contains("/test/segment.ts"))
+        let map = Data("#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:6,\nseg.m4s\n".utf8)
+        let mapped = try HLSRelayPolicy.rewrite(map, from: root) { "/test/" + $0.lastPathComponent }
+        precondition(String(decoding: mapped, as: UTF8.self).contains("URI=\"/test/init.mp4\""))
+        for bad in ["#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"\nseg.ts",
+                    "#EXTM3U\nhttps://example.test/seg.ts", "#EXTM3U\n../../outside.ts",
+                    "#EXTM3U\n#EXT-X-BYTERANGE:10@0\nseg.mp4", "#EXTM3U\nseg.ts?token=abc"] {
+            precondition((try? HLSRelayPolicy.rewrite(Data(bad.utf8), from: root) { _ in "/test" }) == nil)
+        }
+        print("Media formats, subtitle conversion, validation, local relay HTTP and HLS routing tests passed")
     }
 }

@@ -20,6 +20,9 @@ struct CastSheet: View {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(media.title).font(.title2.bold())
                     Text("\(media.format) • \(media.host)").foregroundStyle(.secondary)
+                    if media.id == MediaSource.relayDemo.id {
+                        Text("Experimental relay for the public Apple HLS developer sample. This does not save the full video; keep CastFlow open.").font(.footnote).foregroundStyle(.secondary)
+                    }
                     if media.isLocalFile {
                         Text("Your selected file streams from this iPhone to your TV over Wi-Fi. Keep CastFlow open while watching.").font(.footnote).foregroundStyle(.secondary)
                     }
