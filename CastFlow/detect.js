@@ -1,5 +1,5 @@
 // Runs in an isolated WebKit content world, including ordinary iframes.
-// Only inspect HTML media elements. No network interception, credentials, or DRM handling.
+// Inspect HTML media elements and publisher-declared alternate media. No request interception or session copying.
 (() => {
   if (globalThis.__castFlowInstalled) return;
   globalThis.__castFlowInstalled = true;
@@ -11,7 +11,7 @@
   const hlsTypes = ["application/vnd.apple.mpegurl", "application/x-mpegurl", "application/mpegurl", "audio/mpegurl", "audio/x-mpegurl"];
   function mediaElements() {
     // querySelectorAll on a document does not enter open shadow roots.
-    const roots = [document], videos = new Set(), links = new Set();
+    const roots = [document], videos = new Set(), links = new Set(), alternatives = new Set();
     for (let i = 0; i < roots.length; i++) {
       const root = roots[i];
       for (const v of root.querySelectorAll("video")) videos.add(v);
@@ -19,11 +19,15 @@
       for (const a of root.querySelectorAll("a[href]")) {
         if (links.size < 100) links.add(a);
       }
+      // HTML rel=alternate identifies an explicitly offered alternate representation.
+      for (const link of root.querySelectorAll('link[rel~="alternate"][href][type], a[rel~="alternate"][href][type]')) {
+        if (alternatives.size < 20) alternatives.add(link);
+      }
       for (const node of root.querySelectorAll("*")) {
         if (node.shadowRoot && roots.length < 64) roots.push(node.shadowRoot);
       }
     }
-    return {videos, links};
+    return {videos, links, alternatives};
   }
   function candidate(raw, type, title, base) {
     if (!raw) return null;
@@ -44,7 +48,7 @@
   function scan(force = false) {
     const found = new Map();
     const diagnostics = {videos: 0, playing: 0, protected: 0, browserOnly: 0, unsupported: 0, waiting: 0};
-    const {videos, links} = mediaElements();
+    const {videos, links, alternatives} = mediaElements();
     for (const v of videos) {
       if (!watched.has(v)) {
         watched.add(v);
@@ -96,6 +100,19 @@
       for (const a of links) {
         const c = candidate(a.getAttribute("href"), a.getAttribute("type"),
           "Linked media: " + ((a.textContent || "").trim().slice(0, 80) || "Video"), a.baseURI || document.baseURI);
+        if (c && !found.has(c.url)) found.set(c.url, {...c, tracks: []});
+      }
+    }
+    // A publisher may explicitly offer a separate direct media representation even if
+    // its inline player uses a blob. Do not recover the blob's underlying segments.
+    // Never use an alternate to a player identified as protected.
+    if (!diagnostics.protected) {
+      for (const link of alternatives) {
+        const type = (link.getAttribute("type") || "").toLowerCase().split(";")[0].trim();
+        if (![...mp4Types, ...hlsTypes, "application/dash+xml", "video/webm"].includes(type)) continue;
+        const name = (link.getAttribute("title") || link.textContent || "").trim().slice(0, 80);
+        const c = candidate(link.getAttribute("href"), type,
+          "Published alternative: " + (name || "Video"), link.baseURI || document.baseURI);
         if (c && !found.has(c.url)) found.set(c.url, {...c, tracks: []});
       }
     }

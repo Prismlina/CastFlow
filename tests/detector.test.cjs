@@ -13,10 +13,10 @@ function video({url = '', type = '', children = [], tracks = [], mediaKeys = nul
   return {currentSrc: current, mediaKeys, getAttribute: name => ({src: url, type}[name] ?? null),
     querySelectorAll: tag => tag === "track" ? tracks : children};
 }
-function webpage(videos, elements = [], links = []) {
+function webpage(videos, elements = [], links = [], alternatives = []) {
   const handlers = {}, messages = [], timers = [];
   const doc = {baseURI: 'https://example.test/watch/', title: 'Test video',
-    querySelectorAll: tag => tag === 'video' ? videos : tag === '*' ? elements : tag === 'a[href]' ? links : [],
+    querySelectorAll: tag => tag === 'video' ? videos : tag === '*' ? elements : tag === 'a[href]' ? links : tag === 'link[rel~="alternate"][href][type], a[rel~="alternate"][href][type]' ? alternatives : [],
     addEventListener: (event, fn) => {handlers[event] = fn;}};
   vm.runInNewContext(code, {
     document: doc, URL, Math, WeakSet, Map, JSON,
@@ -131,4 +131,34 @@ test('does not present linked alternatives for browser-only or protected playbac
   for (const v of [video({current:'blob:https://example.test/id'}),video({url:'a.mp4',mediaKeys:{}})]) {
     assert.equal(webpage([v], [], [anchor]).items().length,0);
   }
+});
+
+function alternative(href, type, title = '') {
+  return {getAttribute: key => ({href, type, title, rel:'alternate'}[key] ?? null)};
+}
+test('allows an explicit typed publisher alternative when the player is browser-only', () => {
+  const page = webpage([video({current:'blob:https://example.test/temporary'})], [], [], [
+    alternative('../stream', 'application/vnd.apple.mpegurl', 'Public stream'),
+    alternative('movie.webm', 'video/webm', 'Public clip')
+  ]);
+  assert.equal(page.diagnostics().browserOnly,1);
+  assert.deepEqual(page.items().map(x=>[x.title,x.type,x.url]), [
+    ['Published alternative: Public stream','application/x-mpegurl','https://example.test/stream'],
+    ['Published alternative: Public clip','video/webm','https://example.test/watch/movie.webm']
+  ]);
+});
+test('rejects alternatives to identified protected playback', () => {
+  const v=video({current:'blob:https://example.test/temporary'});
+  const page=webpage([v], [], [], [alternative('clip.mp4','video/mp4')]);
+  assert.equal(page.items().length,1);
+  page.event('encrypted',v);
+  assert.equal(page.items().length,0);
+});
+test('rejects untyped, HTML, blob and credential-containing alternatives', () => {
+  const page=webpage([video({current:'blob:https://example.test/temporary'})], [], [], [
+    alternative('clip.mp4','text/html'), alternative('clip.mp4',''),
+    alternative('blob:https://example.test/hidden','video/mp4'),
+    alternative('https://user:pass@example.test/clip.mp4','video/mp4')
+  ]);
+  assert.equal(page.items().length,0);
 });

@@ -159,7 +159,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         if !updated.isEmpty {
             status = "\(updated.count) compatible video link(s) found. Select one to cast."
         } else if count("browserOnly") > 0 {
-            status = "A video is present, but its stream exists only inside this browser. The TV needs a directly accessible video link."
+            status = "A browser-only video was found, but the page does not publish a supported alternate media link. The TV cannot load the browser-only stream directly."
         } else if count("protected") > 0 {
             status = "This page has a protected video. Use its official casting feature."
         } else if count("unsupported") > 0 {

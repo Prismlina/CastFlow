@@ -118,7 +118,7 @@ struct ContentView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Text("Videos").font(.largeTitle.bold())
-                Text("Compatible video links from the current page.").foregroundStyle(.secondary)
+                Text("Direct video links and publisher-provided alternatives from this page.").foregroundStyle(.secondary)
                 if browser.sources.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         Label("No castable link yet", systemImage: "film").font(.headline)
@@ -197,7 +197,7 @@ struct ContentView: View {
                 }.font(.subheadline).foregroundStyle(.secondary).padding(16)
                     .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 16))
                 Button { showBookmarks = true } label: { Label("Manage bookmarks", systemImage: "book") }
-                Text("CastFlow 1.2 · Personal build").font(.caption).foregroundStyle(.secondary)
+                Text("CastFlow 1.3 · Personal build").font(.caption).foregroundStyle(.secondary)
             }.padding(20).frame(maxWidth: 560, alignment: .leading).frame(maxWidth: .infinity)
         }.background(background)
     }
