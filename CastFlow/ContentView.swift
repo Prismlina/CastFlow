@@ -175,7 +175,7 @@ struct ContentView: View {
                     demo.queryItems = [URLQueryItem(name: "src", value: MediaSource.relayDemo.url.absoluteString)]
                     if let url = demo.url { browser.go(url.absoluteString); tab = 0 }
                 }.buttonStyle(.bordered)
-                Text("HLS relay experiment: fetches segments of the authorized developer sample on demand. No browser stream extraction.").font(.caption).foregroundStyle(.secondary)
+                Text("HLS relay experiment: fetches segments of our original silent test pattern on demand. No browser stream extraction.").font(.caption).foregroundStyle(.secondary)
                 Text(cast.status).font(.footnote).foregroundStyle(.secondary)
                 if !cast.receiverPlayback.isEmpty { Text(cast.receiverPlayback).font(.footnote).foregroundStyle(.secondary) }
             }.padding(20).frame(maxWidth: 560, alignment: .leading)
@@ -220,11 +220,11 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Label("Privacy & compatibility", systemImage: "lock.shield").font(.headline)
                     Text("No CastFlow account, ads, or subscriptions. Bookmarks stay on your phone. Websites and the Google Cast SDK may make their normal network requests.")
-                    Text("CastFlow can share a file you select over Wi-Fi. The experimental HLS relay is restricted to the approved developer test source. It does not copy browser cookies to the TV or bypass DRM. Some webpage and video ads may remain.")
+                    Text("CastFlow can share a file you select over Wi-Fi. The experimental HLS relay is restricted to the original CastFlow test source. It does not copy browser cookies to the TV or bypass DRM. Some webpage and video ads may remain.")
                 }.font(.subheadline).foregroundStyle(.secondary).padding(16)
                     .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 16))
                 Button { showBookmarks = true } label: { Label("Manage bookmarks", systemImage: "book") }
-                Text("CastFlow 1.5 · Personal build").font(.caption).foregroundStyle(.secondary)
+                Text("CastFlow 1.6 · Personal build").font(.caption).foregroundStyle(.secondary)
             }.padding(20).frame(maxWidth: 560, alignment: .leading).frame(maxWidth: .infinity)
         }.background(background)
     }

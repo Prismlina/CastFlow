@@ -22,10 +22,9 @@ jobs:
         run: |
           swiftc CastFlow/SubtitleTrack.swift CastFlow/SubtitleHTTP.swift CastFlow/MediaSource.swift CastFlow/MediaFileHTTP.swift CastFlow/HLSRelayPolicy.swift tests/SubtitleTests.swift -o /tmp/castflow-subtitle-tests
           /tmp/castflow-subtitle-tests
-      - name: Probe public HLS developer sample (best effort)
-        continue-on-error: true
+      - name: Test native HLS relay end-to-end (required)
         run: |
-          swiftc CastFlow/HLSRelayPolicy.swift tests/HLSSampleProbe.swift -o /tmp/castflow-hls-probe
+          swiftc -D CASTFLOW_TEST CastFlow/HLSRelayPolicy.swift CastFlow/HLSRelayServer.swift CastFlow/MediaFileHTTP.swift CastFlow/SubtitleServer.swift CastFlow/SubtitleHTTP.swift tests/HLSSampleProbe.swift -o /tmp/castflow-hls-probe
           /tmp/castflow-hls-probe
       - name: Generate project
         run: xcodegen generate

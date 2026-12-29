@@ -1,11 +1,26 @@
 import Foundation
 import Network
 
+enum HLSRelayNetworkError: LocalizedError {
+    case noWifi, sourceRejected, status(Int), cors, oversized, empty
+    var errorDescription: String? {
+        switch self {
+        case .noWifi: return "Connect to the same Wi-Fi as the TV."
+        case .sourceRejected: return "The test origin or a redirect was rejected."
+        case .status(let code): return "The test origin returned HTTP \(code)."
+        case .cors: return "The test origin did not advertise public cross-origin access."
+        case .oversized: return "The test object exceeds the relay size limit."
+        case .empty: return "The test origin returned an empty response."
+        }
+    }
+}
+
 // A bounded, credential-free fetch of one approved object at a time.
 private final class HLSRelayFetch: NSObject, URLSessionDataDelegate {
     private var session: URLSession?
     private var bytes = Data()
     private var accepted = false
+    private var responseFailure: Error?
     private var done = false
     private let limit: Int
     private let completion: (Result<Data, Error>) -> Void
@@ -39,22 +54,29 @@ private final class HLSRelayFetch: NSObject, URLSessionDataDelegate {
                     completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
-              let url = http.url, HLSRelayPolicy.allowed(url),
-              http.value(forHTTPHeaderField: "Access-Control-Allow-Origin")?.trimmingCharacters(in: .whitespaces) == "*",
-              response.expectedContentLength <= Int64(limit) else {
-            completionHandler(.cancel); return
+        guard let http = response as? HTTPURLResponse, let url = http.url, HLSRelayPolicy.allowed(url) else {
+            responseFailure = HLSRelayNetworkError.sourceRejected; completionHandler(.cancel); return
+        }
+        guard http.statusCode == 200 else {
+            responseFailure = HLSRelayNetworkError.status(http.statusCode); completionHandler(.cancel); return
+        }
+        guard http.value(forHTTPHeaderField: "Access-Control-Allow-Origin")?.trimmingCharacters(in: .whitespaces) == "*" else {
+            responseFailure = HLSRelayNetworkError.cors; completionHandler(.cancel); return
+        }
+        guard response.expectedContentLength <= Int64(limit) else {
+            responseFailure = HLSRelayNetworkError.oversized; completionHandler(.cancel); return
         }
         accepted = true; completionHandler(.allow)
     }
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        guard bytes.count <= limit - data.count else { dataTask.cancel(); return }
+        guard bytes.count <= limit - data.count else { responseFailure = HLSRelayNetworkError.oversized; dataTask.cancel(); return }
         bytes.append(data)
     }
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        if let error { finish(.failure(error)) }
+        if let responseFailure { finish(.failure(responseFailure)) }
+        else if let error { finish(.failure(error)) }
         else if accepted && !bytes.isEmpty { finish(.success(bytes)) }
-        else { finish(.failure(HLSRelayPolicy.Invalid.source)) }
+        else { finish(.failure(HLSRelayNetworkError.empty)) }
     }
 }
 
@@ -70,8 +92,19 @@ final class HLSRelayServer {
     func start(completion: @escaping (Result<URL, Error>) -> Void) {
         stop()
         guard let ip = SubtitleServer.wifiIPv4() else {
-            completion(.failure(MediaFileServer.RelayError.noWifi)); return
+            completion(.failure(HLSRelayNetworkError.noWifi)); return
         }
+        startBound(ip: ip, interface: .wifi, completion: completion)
+    }
+#if CASTFLOW_TEST
+    // Build-time test access only. The iPhone app uses the Wi-Fi interface.
+    func startOnLoopbackForTesting(completion: @escaping (Result<URL, Error>) -> Void) {
+        stop()
+        startBound(ip: "127.0.0.1", interface: .loopback, completion: completion)
+    }
+#endif
+    private func startBound(ip: String, interface: NWInterface.InterfaceType,
+                            completion: @escaping (Result<URL, Error>) -> Void) {
         let current = generation
         let rootPath = route(HLSRelayPolicy.root)
         let id = UUID()
@@ -81,7 +114,7 @@ final class HLSRelayServer {
             self.fetches.removeValue(forKey: id)
             do {
                 _ = try HLSRelayPolicy.rewrite(result.get(), from: HLSRelayPolicy.root, map: self.route)
-                self.listen(ip: ip, path: rootPath, generation: current, completion: completion)
+                self.listen(ip: ip, interface: interface, path: rootPath, generation: current, completion: completion)
             } catch { self.stop(); completion(.failure(error)) }
         }
     }
@@ -95,10 +128,10 @@ final class HLSRelayServer {
         return path
     }
 
-    private func listen(ip: String, path: String, generation current: UUID,
+    private func listen(ip: String, interface: NWInterface.InterfaceType, path: String, generation current: UUID,
                         completion: @escaping (Result<URL, Error>) -> Void) {
         let params = NWParameters.tcp
-        params.requiredInterfaceType = .wifi
+        params.requiredInterfaceType = interface
         params.requiredLocalEndpoint = .hostPort(host: NWEndpoint.Host(ip), port: .any)
         do {
             let socket = try NWListener(using: params)
@@ -177,7 +210,7 @@ final class HLSRelayServer {
                     output.append(bytes[start..<end])
                 }
                 self.send(id, data: output)
-            } catch { self.error(id, status: "502 Bad Gateway") }
+            } catch { print("HLS test object failed: \(error.localizedDescription)"); self.error(id, status: "502 Bad Gateway") }
         }
     }
 

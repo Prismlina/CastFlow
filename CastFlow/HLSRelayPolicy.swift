@@ -3,8 +3,8 @@ import Foundation
 // Experimental source integration: only the public developer test source.
 // No arbitrary hosts, redirects, cookies, keys, or browser data.
 enum HLSRelayPolicy {
-    static let root = URL(string: "https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_16x9/bipbop_16x9_variant.m3u8")!
-    private static let prefix = "/videos/streaming/examples/bipbop_16x9/"
+    static let root = URL(string: "https://raw.githubusercontent.com/Prismlina/CastFlow/main/relay-sample/stream.m3u8")!
+    private static let prefix = "/Prismlina/CastFlow/main/relay-sample/"
     enum Invalid: LocalizedError {
         case source, playlist
         var errorDescription: String? { "This test relay supports only the approved clear HLS sample and standard segment playlists." }
@@ -12,7 +12,7 @@ enum HLSRelayPolicy {
 
     static func allowed(_ url: URL) -> Bool {
         guard let c = URLComponents(url: url, resolvingAgainstBaseURL: true),
-              c.scheme == "https", c.host == "devstreaming-cdn.apple.com", c.port == nil,
+              c.scheme == "https", c.host == "raw.githubusercontent.com", c.port == nil,
               c.user == nil, c.password == nil, c.query == nil, c.fragment == nil,
               c.percentEncodedPath.hasPrefix(prefix), !c.percentEncodedPath.contains("%"),
               !c.path.split(separator: "/").contains("..") else { return false }
