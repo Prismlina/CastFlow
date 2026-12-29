@@ -23,6 +23,7 @@ struct HLSSampleProbe {
             let root: URL = try await withCheckedThrowingContinuation { continuation in
                 server.startOnLoopbackForTesting { result in continuation.resume(with: result) }
             }
+            print("Native relay listener started; testing local playlist.")
             func get(_ url: URL, range: String? = nil, method: String = "GET") async throws -> (Data, HTTPURLResponse) {
                 var request = URLRequest(url: url)
                 request.httpMethod = method
@@ -32,7 +33,7 @@ struct HLSSampleProbe {
                 return (data, http)
             }
             let (playlist, response) = try await get(root)
-            try require(response.statusCode == 200, "Relay playlist HTTP status was \\(response.statusCode)")
+            try require(response.statusCode == 200, "Relay playlist HTTP status was \(response.statusCode)")
             try require(response.value(forHTTPHeaderField: "Access-Control-Allow-Origin") == "*", "Relay CORS missing")
             guard let rewritten = String(data: playlist, encoding: .utf8) else { throw Failed(reason: "Invalid playlist") }
             let routes = rewritten.split(separator: "\n").map(String.init).filter { !$0.hasPrefix("#") }
@@ -42,20 +43,20 @@ struct HLSSampleProbe {
                 guard let url = URL(string: route, relativeTo: root)?.absoluteURL else { throw Failed(reason: "Invalid segment route") }
                 let (bytes, result) = try await get(url)
                 let expected = try Data(contentsOf: fixture.appendingPathComponent(String(format: "segment%02d.ts", index)))
-                try require(result.statusCode == 200 && bytes == expected, "Relayed segment \\(index) did not match original")
+                try require(result.statusCode == 200 && bytes == expected, "Relayed segment \(index) did not match original")
                 if index == 0 {
                     let (part, partial) = try await get(url, range: "bytes=0-187")
                     try require(partial.statusCode == 206 && part == Data(expected.prefix(188)), "Byte range test failed")
                     let (head, headResponse) = try await get(url, method: "HEAD")
                     try require(head.isEmpty && headResponse.statusCode == 200, "HEAD test failed")
                 }
-                print("Segment \\(index + 1)/4: exact match (\\(bytes.count) bytes)")
+                print("Segment \(index + 1)/4: exact match (\(bytes.count) bytes)")
             }
             let (_, denied) = try await get(URL(string: "/not-an-approved-route", relativeTo: root)!.absoluteURL)
             try require(denied.statusCode == 404, "Unexpected route was not rejected")
             print("HLS RELAY END-TO-END PASSED: remote playlist, four segments, byte range, HEAD and unknown-route rejection.")
         } catch {
-            print("HLS RELAY END-TO-END FAILED: \\(error.localizedDescription)")
+            print("HLS RELAY END-TO-END FAILED: \(error.localizedDescription) [\(error)]")
             // Cleanup before exiting, with a nonzero CI result.
             client.invalidateAndCancel(); server.stop()
             exit(1)
