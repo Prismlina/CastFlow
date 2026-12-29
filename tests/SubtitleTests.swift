@@ -27,6 +27,16 @@ struct SubtitleTests {
         precondition(response("OPTIONS", path).contains("204 No Content"))
         precondition(!response("HEAD", path).contains(converted))
         precondition(response("POST", path).contains("405 Method Not Allowed"))
-        print("Subtitle conversion, validation and HTTP response tests passed")
+        precondition(MediaSource(raw: "https://example.test/clip.mp4")?.format == "MP4")
+        precondition(MediaSource(raw: "https://example.test/live.m3u8")?.adaptive == true)
+        precondition(MediaSource(raw: "https://example.test/manifest.mpd")?.mime == "application/dash+xml")
+        precondition(MediaSource(raw: "https://example.test/clip.webm?hd=1")?.format == "WebM")
+        precondition(MediaSource(raw: "https://example.test/dash", type: "application/dash+xml; charset=utf-8")?.adaptive == true)
+        precondition(MediaSource(raw: "https://example.test/video", type: "video/webm")?.mime == "video/webm")
+        precondition(MediaSource(raw: "https://example.test/page") == nil)
+        precondition(MediaSource(raw: "blob:https://example.test/private", type: "video/mp4") == nil)
+        precondition(MediaSource(raw: "https://user:pass@example.test/clip.webm") == nil)
+        precondition(MediaSource.recognizedMIME("text/html") == nil)
+        print("Media formats, subtitle conversion, validation and HTTP response tests passed")
     }
 }

@@ -5,6 +5,7 @@ struct ContentView: View {
     @StateObject private var cast = CastController()
     @State private var tab = 0
     @State private var directURL = ""
+    @State private var directType = ""
     @State private var selected: MediaSource?
     @State private var showBookmarks = false
     @FocusState private var addressFocused: Bool
@@ -130,18 +131,26 @@ struct ContentView: View {
                 }
                 Divider()
                 Text("Direct video link").font(.headline)
-                TextField("https://…/video.mp4 or .m3u8", text: $directURL)
+                TextField("https://…/media", text: $directURL)
                     .textContentType(.URL).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     .padding(12).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+                Picker("Stream format", selection: $directType) {
+                    Text("Automatic").tag("")
+                    Text("MP4").tag("video/mp4")
+                    Text("HLS").tag("application/x-mpegURL")
+                    Text("DASH").tag("application/dash+xml")
+                    Text("WebM").tag("video/webm")
+                }.pickerStyle(.menu)
                 Button {
-                    if let source = MediaSource(raw: directURL) { selected = source }
+                    if let source = MediaSource(raw: directURL, type: directType) { selected = source }
                 } label: { Label("Choose video", systemImage: "link").frame(maxWidth: .infinity) }
                     .buttonStyle(.borderedProminent).tint(accent).foregroundStyle(.black)
-                    .disabled(MediaSource(raw: directURL) == nil)
-                Text("Use an MP4 or HLS link accessible directly by the receiver.").font(.caption).foregroundStyle(.secondary)
+                    .disabled(MediaSource(raw: directURL, type: directType) == nil)
+                Text("Use a direct MP4, HLS, DASH or WebM link accessible by the TV. Select its known format for links without a file extension. This does not turn a webpage into a video stream.").font(.caption).foregroundStyle(.secondary)
                 Text("Test connection").font(.headline).padding(.top, 8)
                 sourceRow(.demo)
                 Text(cast.status).font(.footnote).foregroundStyle(.secondary)
+                if !cast.receiverPlayback.isEmpty { Text(cast.receiverPlayback).font(.footnote).foregroundStyle(.secondary) }
             }.padding(20).frame(maxWidth: 560, alignment: .leading)
                 .frame(maxWidth: .infinity)
         }.background(background)
@@ -188,7 +197,7 @@ struct ContentView: View {
                 }.font(.subheadline).foregroundStyle(.secondary).padding(16)
                     .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 16))
                 Button { showBookmarks = true } label: { Label("Manage bookmarks", systemImage: "book") }
-                Text("CastFlow 1.1 · Personal build").font(.caption).foregroundStyle(.secondary)
+                Text("CastFlow 1.2 · Personal build").font(.caption).foregroundStyle(.secondary)
             }.padding(20).frame(maxWidth: 560, alignment: .leading).frame(maxWidth: .infinity)
         }.background(background)
     }
@@ -196,6 +205,7 @@ struct ContentView: View {
     private var remoteBar: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(cast.status).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+            if !cast.receiverPlayback.isEmpty { Text(cast.receiverPlayback).font(.caption2).foregroundStyle(accent).lineLimit(2) }
             HStack(spacing: 16) {
                 Button(action: cast.play) { Image(systemName: "play.fill") }.accessibilityLabel("Play")
                 Button(action: cast.pause) { Image(systemName: "pause.fill") }.accessibilityLabel("Pause")

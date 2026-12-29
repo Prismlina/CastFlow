@@ -13,10 +13,10 @@ function video({url = '', type = '', children = [], tracks = [], mediaKeys = nul
   return {currentSrc: current, mediaKeys, getAttribute: name => ({src: url, type}[name] ?? null),
     querySelectorAll: tag => tag === "track" ? tracks : children};
 }
-function webpage(videos, elements = []) {
+function webpage(videos, elements = [], links = []) {
   const handlers = {}, messages = [], timers = [];
   const doc = {baseURI: 'https://example.test/watch/', title: 'Test video',
-    querySelectorAll: tag => tag === 'video' ? videos : tag === '*' ? elements : [],
+    querySelectorAll: tag => tag === 'video' ? videos : tag === '*' ? elements : tag === 'a[href]' ? links : [],
     addEventListener: (event, fn) => {handlers[event] = fn;}};
   vm.runInNewContext(code, {
     document: doc, URL, Math, WeakSet, Map, JSON,
@@ -108,4 +108,27 @@ test('uses the element base URL and normalizes declared MP4 MIME aliases', () =>
   const page = webpage([v]);
   assert.equal(page.items()[0].url, 'https://example.test/other/stream');
   assert.equal(page.items()[0].type, 'video/mp4');
+});
+
+test('recognizes WebM and DASH by extension and declared MIME type', () => {
+  const page = webpage([
+    video({url:'clip.webm?quality=hd'}), video({url:'live.mpd'}),
+    video({url:'dash',type:'application/dash+xml; charset=utf-8'}),
+    video({url:'webm',type:'VIDEO/WEBM; codecs="vp9"'}),
+    video({url:'wrong.mp4',type:'application/dash+xml'})
+  ]);
+  assert.deepEqual(page.items().map(x=>x.type), ['video/webm','application/dash+xml','application/dash+xml','video/webm','application/dash+xml']);
+});
+test('recognizes explicitly published direct media links without fetching them', () => {
+  const anchor = (href, type, textContent) => ({textContent, getAttribute: name => ({href,type}[name] ?? null)});
+  const page = webpage([], [], [anchor('movie.mpd','','Public stream'),anchor('asset','video/webm','Public clip'),anchor('page','','Homepage'),anchor('blob:https://example.test/a','video/mp4','Browser stream')]);
+  assert.equal(page.items().length,2);
+  assert.equal(page.items()[0].title,'Linked media: Public stream');
+  assert.equal(page.items()[1].type,'video/webm');
+});
+test('does not present linked alternatives for browser-only or protected playback', () => {
+  const anchor = {textContent:'Public stream',getAttribute: key=> key==='href' ? 'video.mpd' : null};
+  for (const v of [video({current:'blob:https://example.test/id'}),video({url:'a.mp4',mediaKeys:{}})]) {
+    assert.equal(webpage([v], [], [anchor]).items().length,0);
+  }
 });

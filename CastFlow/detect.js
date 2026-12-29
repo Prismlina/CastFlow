@@ -11,15 +11,19 @@
   const hlsTypes = ["application/vnd.apple.mpegurl", "application/x-mpegurl", "application/mpegurl", "audio/mpegurl", "audio/x-mpegurl"];
   function mediaElements() {
     // querySelectorAll on a document does not enter open shadow roots.
-    const roots = [document], videos = new Set();
+    const roots = [document], videos = new Set(), links = new Set();
     for (let i = 0; i < roots.length; i++) {
       const root = roots[i];
       for (const v of root.querySelectorAll("video")) videos.add(v);
+      // Published media links are separate from the active video player.
+      for (const a of root.querySelectorAll("a[href]")) {
+        if (links.size < 100) links.add(a);
+      }
       for (const node of root.querySelectorAll("*")) {
         if (node.shadowRoot && roots.length < 64) roots.push(node.shadowRoot);
       }
     }
-    return videos;
+    return {videos, links};
   }
   function candidate(raw, type, title, base) {
     if (!raw) return null;
@@ -27,8 +31,12 @@
       const u = new URL(raw, base);
       if (!["http:", "https:"].includes(u.protocol) || u.username || u.password) return null;
       const hint = (type || "").toLowerCase().split(";")[0].trim();
-      const mime = hlsTypes.includes(hint) || /\.m3u8$/i.test(u.pathname) ? "application/x-mpegurl" :
-        mp4Types.includes(hint) || /\.(mp4|m4v)$/i.test(u.pathname) ? "video/mp4" : "";
+      const declared = hlsTypes.includes(hint) ? "application/x-mpegurl" : mp4Types.includes(hint) ? "video/mp4" :
+        ["application/dash+xml", "video/webm"].includes(hint) ? hint : "";
+      const mime = declared || (/\.m3u8$/i.test(u.pathname) ? "application/x-mpegurl" :
+        /\.mpd$/i.test(u.pathname) ? "application/dash+xml" :
+        /\.webm$/i.test(u.pathname) ? "video/webm" :
+        /\.(mp4|m4v)$/i.test(u.pathname) ? "video/mp4" : "");
       if (!mime) return null;
       return {url: u.href, type: mime, title: title || "Video"};
     } catch { return null; }
@@ -36,7 +44,8 @@
   function scan(force = false) {
     const found = new Map();
     const diagnostics = {videos: 0, playing: 0, protected: 0, browserOnly: 0, unsupported: 0, waiting: 0};
-    for (const v of mediaElements()) {
+    const {videos, links} = mediaElements();
+    for (const v of videos) {
       if (!watched.has(v)) {
         watched.add(v);
         // Encrypted events within a shadow tree may never reach document.
@@ -79,6 +88,15 @@
       if (!usable) {
         if (entries.some(([url]) => !!url)) diagnostics.unsupported++;
         else diagnostics.waiting++;
+      }
+    }
+    // Only explicit published links: no request sniffing, blob extraction or session copying.
+    // Avoid offering links as an alternative to an identified protected/browser-only player.
+    if (!diagnostics.protected && !diagnostics.browserOnly) {
+      for (const a of links) {
+        const c = candidate(a.getAttribute("href"), a.getAttribute("type"),
+          "Linked media: " + ((a.textContent || "").trim().slice(0, 80) || "Video"), a.baseURI || document.baseURI);
+        if (c && !found.has(c.url)) found.set(c.url, {...c, tracks: []});
       }
     }
     const items = [...found.values()].slice(0, 40);

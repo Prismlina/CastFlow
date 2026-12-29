@@ -163,7 +163,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         } else if count("protected") > 0 {
             status = "This page has a protected video. Use its official casting feature."
         } else if count("unsupported") > 0 {
-            status = "A video is present, but no recognized direct MP4 or HLS link is available."
+            status = "A video is present, but no recognized directly accessible MP4, HLS, DASH or WebM link is available."
         } else if count("videos") > 0 {
             status = "A video player is present. Start playback and wait a few seconds."
         } else if !frames.isEmpty {
@@ -184,7 +184,6 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         loading = false; syncNavigation()
-        if let url = webView.url { direct = MediaSource(raw: url.absoluteString, title: webView.title ?? "") }
         refreshSources()
     }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
@@ -192,6 +191,26 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         self.webView(webView, didFail: navigation, withError: error)
+    }
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        // Only a user-opened top-level media response, not requests inside a website.
+        if navigationResponse.isForMainFrame,
+           let response = navigationResponse.response as? HTTPURLResponse,
+           (200..<300).contains(response.statusCode),
+           let url = response.url, let mime = response.mimeType,
+           let recognized = MediaSource.recognizedMIME(mime),
+           let source = MediaSource(raw: url.absoluteString, type: recognized) {
+            direct = source
+            refreshSources()
+            if !navigationResponse.canShowMIMEType {
+                loading = false
+                notice = "Direct media link found. Open Videos to send it to your TV."
+                decisionHandler(.cancel)
+                return
+            }
+        }
+        decisionHandler(.allow)
     }
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {

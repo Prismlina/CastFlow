@@ -6,6 +6,7 @@ final class CastController: NSObject, ObservableObject, GCKRequestDelegate {
     @Published private(set) var deviceName = ""
     @Published private(set) var status = "Connect to your TV box using the Cast icon."
     @Published private(set) var busy = false
+    @Published private(set) var receiverPlayback = ""
     @Published private(set) var subtitleChoices: [SubtitleTrack] = []
     @Published private(set) var selectedSubtitle: String?
     @Published private(set) var localSubtitleActive = false
@@ -34,6 +35,21 @@ final class CastController: NSObject, ObservableObject, GCKRequestDelegate {
         }
         let name = ready ? (session?.device.friendlyName ?? "TV box") : ""
         if name != deviceName { deviceName = name }
+        let playback: String
+        if let media = client?.mediaStatus {
+            switch media.playerState {
+            case .playing: playback = "TV reports playing"
+            case .paused: playback = "TV reports paused"
+            case .buffering: playback = "TV is buffering"
+            case .idle:
+                if media.idleReason == .error {
+                    playback = "TV playback failed. Check stream access, format and codec."
+                } else if media.idleReason == .finished { playback = "TV playback finished" }
+                else { playback = "TV is idle" }
+            default: playback = ""
+            }
+        } else { playback = "" }
+        if receiverPlayback != playback { receiverPlayback = playback }
     }
 
     func cast(_ source: MediaSource, tracks: [SubtitleTrack] = [], selectedID: String? = nil, imported: ImportedSubtitle? = nil) {
@@ -70,7 +86,7 @@ final class CastController: NSObject, ObservableObject, GCKRequestDelegate {
         let metadata = GCKMediaMetadata()
         metadata.setString(source.title, forKey: kGCKMetadataKeyTitle)
         let builder = GCKMediaInformationBuilder(contentURL: source.url)
-        builder.streamType = source.format == "HLS" ? .none : .buffered
+        builder.streamType = source.adaptive ? .none : .buffered
         builder.contentType = source.mime
         builder.metadata = metadata
         var mediaTracks: [GCKMediaTrack] = []
@@ -118,7 +134,7 @@ final class CastController: NSObject, ObservableObject, GCKRequestDelegate {
         }
         guard request === pendingRequest else { return }
         busy = false; pendingRequest = nil
-        status = "Receiver accepted the request. Open Controls to manage playback."
+        status = "Load request accepted. Check TV playback status below."
         if let requestedSubtitle { chooseSubtitle(requestedSubtitle) }
     }
     func request(_ request: GCKRequest, didFailWithError error: GCKError) {
