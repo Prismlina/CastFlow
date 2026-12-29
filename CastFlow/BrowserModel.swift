@@ -11,6 +11,7 @@ private final class WeakMediaHandler: NSObject, WKScriptMessageHandler {
 final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
     @Published var address = ""
     @Published private(set) var sources: [MediaSource] = []
+    @Published private(set) var detectionStatus = "Start a video in the browser, then check Videos."
     @Published private(set) var loading = false
     @Published private(set) var canGoBack = false
     @Published private(set) var canGoForward = false
@@ -24,7 +25,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
     let webView: WKWebView
     private let bridge = WeakMediaHandler()
     private let world = WKContentWorld.world(name: "CastFlowMedia")
-    private var frames: [String: (Date, [MediaSource])] = [:]
+    private var frames: [String: (Date, [MediaSource], [String: Int])] = [:]
     private var direct: MediaSource?
     private var timer: Timer?
 
@@ -39,7 +40,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         webView.configuration.userContentController.add(bridge, contentWorld: world, name: "castFlowMedia")
         if let file = Bundle.main.url(forResource: "detect", withExtension: "js"),
            let code = try? String(contentsOf: file, encoding: .utf8) {
-            webView.configuration.userContentController.addUserScript(WKUserScript(source: code, injectionTime: .atDocumentEnd,
+            webView.configuration.userContentController.addUserScript(WKUserScript(source: code, injectionTime: .atDocumentStart,
                 forMainFrameOnly: false, in: world))
         } else { notice = "Video detector resource is missing. Direct links still work." }
         webView.navigationDelegate = self
@@ -140,7 +141,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
                 SubtitleTrack(raw: $0["url"] ?? "", label: $0["label"] ?? "", language: $0["language"] ?? "")
             }
             return MediaSource(raw: raw, title: $0["title"] as? String ?? "", type: $0["type"] as? String ?? "", subtitles: tracks)
-        })
+        }, body["diagnostics"] as? [String: Int] ?? [:])
         refreshSources()
     }
 
@@ -151,6 +152,26 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         for (_, value) in frames { for source in value.1 { unique[source.id] = source } }
         let updated = unique.values.sorted { $0.id < $1.id }
         if sources != updated { sources = updated }
+        let count: (String) -> Int = { key in
+            self.frames.values.reduce(0) { $0 + min(1000, max(0, $1.2[key] ?? 0)) }
+        }
+        let status: String
+        if !updated.isEmpty {
+            status = "\(updated.count) compatible video link(s) found. Select one to cast."
+        } else if count("browserOnly") > 0 {
+            status = "A video is present, but its stream exists only inside this browser. The TV needs a directly accessible video link."
+        } else if count("protected") > 0 {
+            status = "This page has a protected video. Use its official casting feature."
+        } else if count("unsupported") > 0 {
+            status = "A video is present, but no recognized direct MP4 or HLS link is available."
+        } else if count("videos") > 0 {
+            status = "A video player is present. Start playback and wait a few seconds."
+        } else if !frames.isEmpty {
+            status = "No accessible HTML video player found on this page. Start playback and wait a few seconds."
+        } else {
+            status = "Start a video in the browser, then check Videos."
+        }
+        if detectionStatus != status { detectionStatus = status }
     }
 
     private func syncNavigation() {
@@ -159,7 +180,7 @@ final class BrowserModel: NSObject, ObservableObject, WKNavigationDelegate, WKUI
         if let u = webView.url, ["http", "https"].contains(u.scheme ?? "") { address = u.absoluteString }
     }
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-        loading = true; notice = nil; frames.removeAll(); direct = nil; sources = []; syncNavigation()
+        loading = true; notice = nil; frames.removeAll(); direct = nil; sources = []; detectionStatus = "Looking for video…"; syncNavigation()
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         loading = false; syncNavigation()

@@ -120,8 +120,8 @@ struct ContentView: View {
                 Text("Compatible video links from the current page.").foregroundStyle(.secondary)
                 if browser.sources.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
-                        Label("No video detected", systemImage: "film").font(.headline)
-                        Text("Return to the browser and start a video. Some players use formats or access controls that cannot be sent directly to your TV.")
+                        Label("No castable link yet", systemImage: "film").font(.headline)
+                        Text(browser.detectionStatus)
                             .font(.subheadline).foregroundStyle(.secondary)
                         Button("Open browser") { tab = 0 }.buttonStyle(.bordered)
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(16).background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 16))

@@ -6,47 +6,86 @@
   const encrypted = new WeakSet();
   const frame = Math.random().toString(36).slice(2);
   let previous = "";
-  function candidate(raw, type, title) {
+  const watched = new WeakSet();
+  const mp4Types = ["video/mp4", "video/x-m4v"];
+  const hlsTypes = ["application/vnd.apple.mpegurl", "application/x-mpegurl", "application/mpegurl", "audio/mpegurl", "audio/x-mpegurl"];
+  function mediaElements() {
+    // querySelectorAll on a document does not enter open shadow roots.
+    const roots = [document], videos = new Set();
+    for (let i = 0; i < roots.length; i++) {
+      const root = roots[i];
+      for (const v of root.querySelectorAll("video")) videos.add(v);
+      for (const node of root.querySelectorAll("*")) {
+        if (node.shadowRoot && roots.length < 64) roots.push(node.shadowRoot);
+      }
+    }
+    return videos;
+  }
+  function candidate(raw, type, title, base) {
     if (!raw) return null;
     try {
-      const u = new URL(raw, document.baseURI);
+      const u = new URL(raw, base);
       if (!["http:", "https:"].includes(u.protocol) || u.username || u.password) return null;
-      const hint = (type || "").toLowerCase().split(";")[0];
-      if (!/\.(mp4|m4v|m3u8)$/i.test(u.pathname) &&
-          !["video/mp4", "application/vnd.apple.mpegurl", "application/x-mpegurl"].includes(hint)) return null;
-      return {url: u.href, type: hint, title: title || "Video"};
+      const hint = (type || "").toLowerCase().split(";")[0].trim();
+      const mime = hlsTypes.includes(hint) || /\.m3u8$/i.test(u.pathname) ? "application/x-mpegurl" :
+        mp4Types.includes(hint) || /\.(mp4|m4v)$/i.test(u.pathname) ? "video/mp4" : "";
+      if (!mime) return null;
+      return {url: u.href, type: mime, title: title || "Video"};
     } catch { return null; }
   }
   function scan(force = false) {
     const found = new Map();
-    for (const v of document.querySelectorAll("video")) {
-      if (encrypted.has(v) || v.mediaKeys || v.webkitKeys) continue;
+    const diagnostics = {videos: 0, playing: 0, protected: 0, browserOnly: 0, unsupported: 0, waiting: 0};
+    for (const v of mediaElements()) {
+      if (!watched.has(v)) {
+        watched.add(v);
+        // Encrypted events within a shadow tree may never reach document.
+        for (const event of ["encrypted", "webkitneedkey"]) {
+          v.addEventListener?.(event, () => { encrypted.add(v); scan(true); });
+        }
+      }
+      diagnostics.videos++;
+      if (v.paused === false && !v.ended) diagnostics.playing++;
+      if (encrypted.has(v) || v.mediaKeys || v.webkitKeys) { diagnostics.protected++; continue; }
+      if (v.srcObject) { diagnostics.browserOnly++; continue; }
+      const base = v.baseURI || document.baseURI;
       const title = v.getAttribute("aria-label") || document.title || "Video";
       const children = [...v.querySelectorAll("source")];
       // Only offer the active URL when the player already selected a source.
       const current = v.currentSrc || v.getAttribute("src");
-      const entries = current ? [[current, children.find(s => s.src === v.currentSrc)?.type || v.getAttribute("type")]] :
+      if (current && /^(blob|data|mediastream):/i.test(current)) {
+        diagnostics.browserOnly++;
+        continue;
+      }
+      const absolute = raw => { try { return new URL(raw, base).href; } catch { return ""; } };
+      const matching = current && children.find(s => absolute(s.src || s.getAttribute("src")) === absolute(current));
+      const entries = current ? [[current, matching?.type || matching?.getAttribute("type") || v.getAttribute("type")]] :
         children.map(s => [s.getAttribute("src"), s.getAttribute("type")]);
+      let usable = false;
       const tracks = [];
       for (const t of v.querySelectorAll("track")) {
         const kind = (t.getAttribute("kind") || "subtitles").toLowerCase();
         if (!["subtitles", "captions"].includes(kind)) continue;
         try {
-          const u = new URL(t.getAttribute("src") || "", document.baseURI);
+          const u = new URL(t.getAttribute("src") || "", t.baseURI || base);
           if (!["http:", "https:"].includes(u.protocol) || u.username || u.password || !/\.vtt$/i.test(u.pathname)) continue;
           tracks.push({url: u.href, label: t.getAttribute("label") || "Subtitles", language: t.getAttribute("srclang") || ""});
         } catch {}
       }
       for (const [url, type] of entries) {
-        const c = candidate(url, type, title);
-        if (c) found.set(c.url, {...c, tracks: tracks.slice(0, 20)});
+        const c = candidate(url, type, title, base);
+        if (c) { usable = true; found.set(c.url, {...c, tracks: tracks.slice(0, 20)}); }
+      }
+      if (!usable) {
+        if (entries.some(([url]) => !!url)) diagnostics.unsupported++;
+        else diagnostics.waiting++;
       }
     }
     const items = [...found.values()].slice(0, 40);
-    const serialized = JSON.stringify(items);
+    const serialized = JSON.stringify({items, diagnostics});
     if (force || serialized !== previous) {
       previous = serialized;
-      try { window.webkit.messageHandlers.castFlowMedia.postMessage({frame, items}); } catch {}
+      try { window.webkit.messageHandlers.castFlowMedia.postMessage({frame, items, diagnostics}); } catch {}
     }
   }
   document.addEventListener("encrypted", e => { encrypted.add(e.target); scan(true); }, true);

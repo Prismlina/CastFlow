@@ -13,17 +13,17 @@ function video({url = '', type = '', children = [], tracks = [], mediaKeys = nul
   return {currentSrc: current, mediaKeys, getAttribute: name => ({src: url, type}[name] ?? null),
     querySelectorAll: tag => tag === "track" ? tracks : children};
 }
-function webpage(videos) {
+function webpage(videos, elements = []) {
   const handlers = {}, messages = [], timers = [];
   const doc = {baseURI: 'https://example.test/watch/', title: 'Test video',
-    querySelectorAll: tag => tag === 'video' ? videos : [],
+    querySelectorAll: tag => tag === 'video' ? videos : tag === '*' ? elements : [],
     addEventListener: (event, fn) => {handlers[event] = fn;}};
   vm.runInNewContext(code, {
     document: doc, URL, Math, WeakSet, Map, JSON,
     window: {webkit: {messageHandlers: {castFlowMedia: {postMessage: m => messages.push(JSON.parse(JSON.stringify(m)))}}}},
     setInterval: f => timers.push(f)
   });
-  return {items: () => messages.at(-1).items, event: (name, target) => handlers[name]({target}),
+  return {items: () => messages.at(-1).items, diagnostics: () => messages.at(-1).diagnostics, event: (name, target) => handlers[name]({target}),
     tick: () => timers.forEach(f => f())};
 }
 test('detects relative MP4 and HLS URLs, retains query strings', () => {
@@ -85,4 +85,27 @@ test('adblock filters cover known domains but not lookalike domains or arbitrary
   assert.equal(blocked('https://doubleclick.net.evil.example/video.mp4'),false);
   assert.equal(blocked('https://example.test/video.mp4?doubleclick.net'),false);
   assert.ok(rules.every(r=>r.trigger['load-type'][0]==='third-party'));
+});
+
+test('finds directly playable video inside nested open shadow roots', () => {
+  const root = (videos, elements) => ({querySelectorAll: tag => tag === 'video' ? videos : tag === '*' ? elements : []});
+  const v = video({current: 'https://example.test/stream', children: [source('https://example.test/stream', 'application/mpegurl; codecs=x')]});
+  v.paused = false;
+  const page = webpage([], [{shadowRoot: root([], [{shadowRoot: root([v], [])}])}]);
+  assert.equal(page.items().length, 1);
+  assert.equal(page.items()[0].type, 'application/x-mpegurl');
+  assert.equal(page.diagnostics().playing, 1);
+});
+test('distinguishes browser-only, protected, unsupported and waiting players', () => {
+  const stream = video({}); stream.srcObject = {};
+  const page = webpage([stream, video({current:'blob:https://example.test/id'}), video({url:'a.mp4', mediaKeys:{}}), video({url:'https://example.test/unknown'}), video({})]);
+  assert.equal(page.items().length, 0);
+  assert.deepEqual(page.diagnostics(), {videos:5, playing:0, protected:1, browserOnly:2, unsupported:1, waiting:1});
+});
+test('uses the element base URL and normalizes declared MP4 MIME aliases', () => {
+  const v = video({url:'stream', type:' Video/X-M4V ; codecs=x'});
+  v.baseURI = 'https://example.test/other/';
+  const page = webpage([v]);
+  assert.equal(page.items()[0].url, 'https://example.test/other/stream');
+  assert.equal(page.items()[0].type, 'video/mp4');
 });

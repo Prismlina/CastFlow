@@ -15,11 +15,11 @@ struct MediaSource: Identifiable, Hashable {
               ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
               let host = url.host, !host.isEmpty,
               url.user == nil, url.password == nil else { return nil }
-        let hint = type.lowercased().split(separator: ";").first.map(String.init) ?? ""
+        let hint = type.lowercased().split(separator: ";").first.map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
         let ext = url.pathExtension.lowercased()
-        if ext == "m3u8" || ["application/vnd.apple.mpegurl", "application/x-mpegurl"].contains(hint) {
+        if ext == "m3u8" || ["application/vnd.apple.mpegurl", "application/x-mpegurl", "application/mpegurl", "audio/mpegurl", "audio/x-mpegurl"].contains(hint) {
             mime = "application/x-mpegURL"
-        } else if ext == "mp4" || ext == "m4v" || hint == "video/mp4" {
+        } else if ext == "mp4" || ext == "m4v" || ["video/mp4", "video/x-m4v"].contains(hint) {
             mime = "video/mp4"
         } else { return nil }
         self.url = url
