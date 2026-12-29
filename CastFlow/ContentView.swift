@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ContentView: View {
     @StateObject private var browser = BrowserModel()
@@ -8,6 +9,8 @@ struct ContentView: View {
     @State private var directType = ""
     @State private var selected: MediaSource?
     @State private var showBookmarks = false
+    @State private var showVideoImporter = false
+    @State private var videoImportError: String?
     @FocusState private var addressFocused: Bool
     private let accent = Color(red: 0.41, green: 0.83, blue: 1)
     private let background = Color(red: 0.055, green: 0.075, blue: 0.105)
@@ -33,6 +36,16 @@ struct ContentView: View {
             CastSheet(media: media, cast: cast).presentationDetents([.large])
         }
         .sheet(isPresented: $showBookmarks) { bookmarksSheet }
+        .fileImporter(isPresented: $showVideoImporter, allowedContentTypes: [.mpeg4Movie, UTType(filenameExtension: "m4v") ?? .movie, UTType(filenameExtension: "webm") ?? .movie]) { result in
+            do {
+                let url = try result.get()
+                guard let source = MediaSource(localFile: url) else {
+                    videoImportError = "Choose an MP4, M4V or WebM file."; return
+                }
+                videoImportError = nil
+                selected = source
+            } catch { videoImportError = error.localizedDescription }
+        }
     }
 
     private var header: some View {
@@ -130,6 +143,13 @@ struct ContentView: View {
                     ForEach(browser.sources) { source in sourceRow(source) }
                 }
                 Divider()
+                Text("Cast a file from this iPhone").font(.headline)
+                Button { showVideoImporter = true } label: {
+                    Label("Choose video file", systemImage: "folder").frame(maxWidth: .infinity)
+                }.buttonStyle(.bordered)
+                Text("MP4, M4V or WebM. CastFlow shares only the selected file on your local Wi-Fi. Keep the app open while watching.").font(.caption).foregroundStyle(.secondary)
+                if let videoImportError { Text(videoImportError).font(.caption).foregroundStyle(.orange) }
+                Divider()
                 Text("Direct video link").font(.headline)
                 TextField("https://…/media", text: $directURL)
                     .textContentType(.URL).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -193,11 +213,11 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Label("Privacy & compatibility", systemImage: "lock.shield").font(.headline)
                     Text("No CastFlow account, ads, or subscriptions. Bookmarks stay on your phone. Websites and the Google Cast SDK may make their normal network requests.")
-                    Text("CastFlow does not proxy video, copy browser cookies to the TV, or bypass DRM. Some webpage and video ads may remain.")
+                    Text("CastFlow can share a file you select over Wi-Fi. It does not proxy website streams, copy browser cookies to the TV, or bypass DRM. Some webpage and video ads may remain.")
                 }.font(.subheadline).foregroundStyle(.secondary).padding(16)
                     .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 16))
                 Button { showBookmarks = true } label: { Label("Manage bookmarks", systemImage: "book") }
-                Text("CastFlow 1.3 · Personal build").font(.caption).foregroundStyle(.secondary)
+                Text("CastFlow 1.4 · Personal build").font(.caption).foregroundStyle(.secondary)
             }.padding(20).frame(maxWidth: 560, alignment: .leading).frame(maxWidth: .infinity)
         }.background(background)
     }
@@ -206,6 +226,9 @@ struct ContentView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(cast.status).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
             if !cast.receiverPlayback.isEmpty { Text(cast.receiverPlayback).font(.caption2).foregroundStyle(accent).lineLimit(2) }
+            if cast.localVideoActive {
+                Text("Local video relay active • Keep CastFlow open").font(.caption2).foregroundStyle(accent)
+            }
             HStack(spacing: 16) {
                 Button(action: cast.play) { Image(systemName: "play.fill") }.accessibilityLabel("Play")
                 Button(action: cast.pause) { Image(systemName: "pause.fill") }.accessibilityLabel("Pause")

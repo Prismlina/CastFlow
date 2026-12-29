@@ -18,9 +18,9 @@ jobs:
         run: command -v xcodegen || brew install xcodegen
       - name: Test video detector
         run: node --test tests/detector.test.cjs
-      - name: Test media formats, subtitle conversion and HTTP response
+      - name: Test media formats, subtitle conversion and relay HTTP response
         run: |
-          swiftc CastFlow/SubtitleTrack.swift CastFlow/SubtitleHTTP.swift CastFlow/MediaSource.swift tests/SubtitleTests.swift -o /tmp/castflow-subtitle-tests
+          swiftc CastFlow/SubtitleTrack.swift CastFlow/SubtitleHTTP.swift CastFlow/MediaSource.swift CastFlow/MediaFileHTTP.swift tests/SubtitleTests.swift -o /tmp/castflow-subtitle-tests
           /tmp/castflow-subtitle-tests
       - name: Generate project
         run: xcodegen generate

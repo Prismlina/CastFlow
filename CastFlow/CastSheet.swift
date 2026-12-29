@@ -20,6 +20,9 @@ struct CastSheet: View {
                 VStack(alignment: .leading, spacing: 16) {
                     Text(media.title).font(.title2.bold())
                     Text("\(media.format) • \(media.host)").foregroundStyle(.secondary)
+                    if media.isLocalFile {
+                        Text("Your selected file streams from this iPhone to your TV over Wi-Fi. Keep CastFlow open while watching.").font(.footnote).foregroundStyle(.secondary)
+                    }
                     if !cast.connected {
                         HStack {
                             Text("Connect to your Proximus box first.").font(.subheadline)

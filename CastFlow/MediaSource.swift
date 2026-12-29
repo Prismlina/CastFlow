@@ -27,7 +27,20 @@ struct MediaSource: Identifiable, Hashable {
         default: return nil
         }
     }
-    var host: String { url.host ?? "Unknown host" }
+    var isLocalFile: Bool { url.isFileURL }
+    var host: String { isLocalFile ? "On this iPhone" : (url.host ?? "Unknown host") }
+
+    init?(localFile: URL) {
+        guard localFile.isFileURL else { return nil }
+        switch localFile.pathExtension.lowercased() {
+        case "mp4", "m4v": mime = "video/mp4"
+        case "webm": mime = "video/webm"
+        default: return nil
+        }
+        url = localFile
+        title = String(localFile.deletingPathExtension().lastPathComponent.prefix(120))
+        subtitles = []
+    }
 
     init?(raw: String, title: String = "", type: String = "", subtitles: [SubtitleTrack] = []) {
         guard raw.count <= 8192,

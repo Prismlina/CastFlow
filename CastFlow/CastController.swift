@@ -10,11 +10,13 @@ final class CastController: NSObject, ObservableObject, GCKRequestDelegate {
     @Published private(set) var subtitleChoices: [SubtitleTrack] = []
     @Published private(set) var selectedSubtitle: String?
     @Published private(set) var localSubtitleActive = false
+    @Published private(set) var localVideoActive = false
     private var pendingRequest: GCKRequest?
     private var pendingTrack: GCKRequest?
     private var requestedSubtitle: String?
     private var pendingSelection: String?
     private let subtitleServer = SubtitleServer()
+    private let mediaFileServer = MediaFileServer()
     private var loadGeneration = UUID()
     private var timer: Timer?
 
@@ -61,6 +63,28 @@ final class CastController: NSObject, ObservableObject, GCKRequestDelegate {
         }
         let current = loadGeneration
         busy = true
+        if source.isLocalFile {
+            status = "Starting local Wi-Fi video relay…"
+            mediaFileServer.start(url: source.url, mime: source.mime) { [weak self] result in
+                guard let self, self.loadGeneration == current else { return }
+                switch result {
+                case .success(let link):
+                    guard let served = MediaSource(raw: link.absoluteString, title: source.title, type: source.mime) else {
+                        self.busy = false; self.status = "Could not prepare local video."; self.resetSubtitleSession(); return
+                    }
+                    self.localVideoActive = true
+                    self.prepareSubtitles(served, tracks: unique, selectedID: selectedID, imported: imported, generation: current)
+                case .failure(let error):
+                    self.busy = false; self.status = error.localizedDescription; self.resetSubtitleSession()
+                }
+            }
+        } else {
+            prepareSubtitles(source, tracks: unique, selectedID: selectedID, imported: imported, generation: current)
+        }
+    }
+
+    private func prepareSubtitles(_ source: MediaSource, tracks unique: [SubtitleTrack],
+                                  selectedID: String?, imported: ImportedSubtitle?, generation current: UUID) {
         if let imported {
             status = "Preparing imported subtitle…"
             subtitleServer.start(data: imported.data) { [weak self] result in
@@ -155,6 +179,8 @@ final class CastController: NSObject, ObservableObject, GCKRequestDelegate {
     private func resetSubtitleSession() {
         loadGeneration = UUID()
         subtitleServer.stop()
+        mediaFileServer.stop()
+        localVideoActive = false
         pendingTrack = nil
         requestedSubtitle = nil; pendingSelection = nil
         subtitleChoices = []; selectedSubtitle = nil; localSubtitleActive = false

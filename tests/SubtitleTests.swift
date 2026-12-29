@@ -37,6 +37,32 @@ struct SubtitleTests {
         precondition(MediaSource(raw: "blob:https://example.test/private", type: "video/mp4") == nil)
         precondition(MediaSource(raw: "https://user:pass@example.test/clip.webm") == nil)
         precondition(MediaSource.recognizedMIME("text/html") == nil)
-        print("Media formats, subtitle conversion, validation and HTTP response tests passed")
+        precondition(MediaSource(localFile: URL(fileURLWithPath: "/tmp/example.mp4"))?.isLocalFile == true)
+        precondition(MediaSource(localFile: URL(fileURLWithPath: "/tmp/example.m3u8")) == nil)
+        precondition(MediaSource(localFile: URL(string: "https://example.test/clip.mp4")!) == nil)
+        let relayPath = "/test.mp4"
+        func relay(_ method: String = "GET", _ target: String = "/test.mp4", _ range: String = "") -> MediaFileHTTP.Response {
+            let header = range.isEmpty ? "" : "Range: \(range)\r\n"
+            return MediaFileHTTP.plan(request: Data("\(method) \(target) HTTP/1.1\r\n\(header)\r\n".utf8),
+                                      path: relayPath, size: 1000, mime: "video/mp4")
+        }
+        let entire = relay()
+        precondition(entire.sendBody && entire.offset == 0 && entire.length == 1000)
+        let part = relay("GET", relayPath, "bytes=10-19")
+        precondition(part.sendBody && part.offset == 10 && part.length == 10)
+        precondition(String(decoding: part.header, as: UTF8.self).contains("Content-Range: bytes 10-19/1000"))
+        let tail = relay("GET", relayPath, "bytes=-50")
+        precondition(tail.offset == 950 && tail.length == 50)
+        let open = relay("GET", relayPath, "bytes=990-")
+        precondition(open.offset == 990 && open.length == 10)
+        precondition(relay("GET", relayPath, "bytes=990-2000").length == 10)
+        precondition(!relay("HEAD").sendBody && relay("HEAD").length == 1000)
+        precondition(!relay("OPTIONS").sendBody)
+        precondition(String(decoding: relay("GET", "/other.mp4").header, as: UTF8.self).contains("404 Not Found"))
+        for bad in ["bytes=1000-", "bytes=10-1", "bytes=-0", "bytes=1-2,3-4"] {
+            let result = relay("GET", relayPath, bad)
+            precondition(!result.sendBody && String(decoding: result.header, as: UTF8.self).contains("416 Range Not Satisfiable"))
+        }
+        print("Media formats, subtitle conversion, validation and local relay HTTP tests passed")
     }
 }
