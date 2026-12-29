@@ -23,13 +23,15 @@ private final class HLSRelayFetch: NSObject, URLSessionDataDelegate {
     private var responseFailure: Error?
     private var done = false
     private let limit: Int
+    private let expectedURL: URL
     private let completion: (Result<Data, Error>) -> Void
 
-    init(url: URL, completion: @escaping (Result<Data, Error>) -> Void) {
+    init(url: URL, transport: URL, completion: @escaping (Result<Data, Error>) -> Void) {
         limit = url.pathExtension == "m3u8" ? 1024 * 1024 : 8 * 1024 * 1024
         self.completion = completion
+        self.expectedURL = transport
         super.init()
-        guard HLSRelayPolicy.allowed(url) else { finish(.failure(HLSRelayPolicy.Invalid.source)); return }
+        guard HLSRelayPolicy.allowed(url), transport.scheme == "http", transport.host == "127.0.0.1", transport.port != nil, transport.user == nil, transport.password == nil, transport.query == nil, transport.fragment == nil else { finish(.failure(HLSRelayPolicy.Invalid.source)); return }
         let config = URLSessionConfiguration.ephemeral
         config.httpShouldSetCookies = false
         config.httpCookieAcceptPolicy = .never
@@ -40,7 +42,7 @@ private final class HLSRelayFetch: NSObject, URLSessionDataDelegate {
         config.timeoutIntervalForResource = 25
         let client = URLSession(configuration: config, delegate: self, delegateQueue: .main)
         session = client
-        client.dataTask(with: url).resume()
+        client.dataTask(with: transport).resume()
     }
     func cancel() { session?.invalidateAndCancel(); session = nil }
     private func finish(_ result: Result<Data, Error>) {
@@ -54,7 +56,7 @@ private final class HLSRelayFetch: NSObject, URLSessionDataDelegate {
                     completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        guard let http = response as? HTTPURLResponse, let url = http.url, HLSRelayPolicy.allowed(url) else {
+        guard let http = response as? HTTPURLResponse, http.url == expectedURL else {
             responseFailure = HLSRelayNetworkError.sourceRejected; completionHandler(.cancel); return
         }
         guard http.statusCode == 200 else {
@@ -82,6 +84,7 @@ private final class HLSRelayFetch: NSObject, URLSessionDataDelegate {
 
 final class HLSRelayServer {
     private var listener: NWListener?
+    private let origin = HLSFixtureOrigin()
     private var peers: [UUID: NWConnection] = [:]
     private var fetches: [UUID: HLSRelayFetch] = [:]
     private var routes: [String: URL] = [:]
@@ -94,22 +97,38 @@ final class HLSRelayServer {
         guard let ip = SubtitleServer.wifiIPv4() else {
             completion(.failure(HLSRelayNetworkError.noWifi)); return
         }
-        startBound(ip: ip, interface: .wifi, completion: completion)
+        guard let directory = Bundle.main.url(forResource: "relay-sample", withExtension: nil) else {
+            completion(.failure(HLSRelayPolicy.Invalid.source)); return
+        }
+        startBound(ip: ip, interface: .wifi, directory: directory, completion: completion)
     }
 #if CASTFLOW_TEST
     // Build-time test access only. The iPhone app uses the Wi-Fi interface.
-    func startOnLoopbackForTesting(completion: @escaping (Result<URL, Error>) -> Void) {
+    func startOnLoopbackForTesting(directory: URL, completion: @escaping (Result<URL, Error>) -> Void) {
         stop()
-        startBound(ip: "127.0.0.1", interface: .loopback, completion: completion)
+        startBound(ip: "127.0.0.1", interface: .loopback, directory: directory, completion: completion)
     }
 #endif
-    private func startBound(ip: String, interface: NWInterface.InterfaceType,
+    private func startBound(ip: String, interface: NWInterface.InterfaceType, directory: URL,
                             completion: @escaping (Result<URL, Error>) -> Void) {
         let current = generation
+        origin.start(directory: directory) { [weak self] result in
+            guard let self, self.generation == current else { return }
+            do {
+                _ = try result.get()
+                self.preflight(ip: ip, interface: interface, generation: current, completion: completion)
+            } catch { self.stop(); completion(.failure(error)) }
+        }
+    }
+
+    private func preflight(ip: String, interface: NWInterface.InterfaceType, generation current: UUID,
+                           completion: @escaping (Result<URL, Error>) -> Void) {
         let rootPath = route(HLSRelayPolicy.root)
         let id = UUID()
-        // Check the upstream playlist before telling Cast the relay is ready.
-        fetches[id] = HLSRelayFetch(url: HLSRelayPolicy.root) { [weak self] result in
+        guard let transport = origin.transportURL(for: HLSRelayPolicy.root) else {
+            stop(); completion(.failure(HLSRelayPolicy.Invalid.source)); return
+        }
+        fetches[id] = HLSRelayFetch(url: HLSRelayPolicy.root, transport: transport) { [weak self] result in
             guard let self, self.generation == current else { return }
             self.fetches.removeValue(forKey: id)
             do {
@@ -197,7 +216,8 @@ final class HLSRelayServer {
             return
         }
         guard ["GET", "HEAD"].contains(method) else { error(id, status: "405 Method Not Allowed"); return }
-        fetches[id] = HLSRelayFetch(url: url) { [weak self] result in
+        guard let transport = origin.transportURL(for: url) else { error(id, status: "404 Not Found"); return }
+        fetches[id] = HLSRelayFetch(url: url, transport: transport) { [weak self] result in
             guard let self, self.peers[id] != nil else { return }
             self.fetches.removeValue(forKey: id)
             do {
@@ -226,6 +246,7 @@ final class HLSRelayServer {
     }
     func stop() {
         generation = UUID()
+        origin.stop()
         listener?.cancel(); listener = nil
         for fetch in fetches.values { fetch.cancel() }; fetches.removeAll()
         for peer in peers.values { peer.cancel() }; peers.removeAll()

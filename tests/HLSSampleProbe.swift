@@ -19,9 +19,10 @@ struct HLSSampleProbe {
         let client = URLSession(configuration: config)
         defer { client.invalidateAndCancel(); server.stop() }
         do {
-            print("Starting native relay against the original public HLS fixture.")
+            print("Starting native relay against the original bundled HLS fixture via a private HTTP origin.")
+            let fixture = URL(fileURLWithPath: "relay-sample", isDirectory: true)
             let root: URL = try await withCheckedThrowingContinuation { continuation in
-                server.startOnLoopbackForTesting { result in continuation.resume(with: result) }
+                server.startOnLoopbackForTesting(directory: fixture) { result in continuation.resume(with: result) }
             }
             print("Native relay listener started; testing local playlist.")
             func get(_ url: URL, range: String? = nil, method: String = "GET") async throws -> (Data, HTTPURLResponse) {
@@ -38,7 +39,6 @@ struct HLSSampleProbe {
             guard let rewritten = String(data: playlist, encoding: .utf8) else { throw Failed(reason: "Invalid playlist") }
             let routes = rewritten.split(separator: "\n").map(String.init).filter { !$0.hasPrefix("#") }
             try require(routes.count == 4 && routes.allSatisfy { $0.hasPrefix("/") }, "Incorrect rewritten playlist")
-            let fixture = URL(fileURLWithPath: "relay-sample", isDirectory: true)
             for (index, route) in routes.enumerated() {
                 guard let url = URL(string: route, relativeTo: root)?.absoluteURL else { throw Failed(reason: "Invalid segment route") }
                 let (bytes, result) = try await get(url)
@@ -54,7 +54,7 @@ struct HLSSampleProbe {
             }
             let (_, denied) = try await get(URL(string: "/not-an-approved-route", relativeTo: root)!.absoluteURL)
             try require(denied.statusCode == 404, "Unexpected route was not rejected")
-            print("HLS RELAY END-TO-END PASSED: remote playlist, four segments, byte range, HEAD and unknown-route rejection.")
+            print("HLS RELAY END-TO-END PASSED: local HTTP origin playlist, four segments, byte range, HEAD and unknown-route rejection.")
         } catch {
             print("HLS RELAY END-TO-END FAILED: \(error.localizedDescription) [\(error)]")
             // Cleanup before exiting, with a nonzero CI result.

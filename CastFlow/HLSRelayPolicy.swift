@@ -1,10 +1,10 @@
 import Foundation
 
-// Experimental source integration: only the public developer test source.
+// Experimental source integration: only the bundled developer test source. The reserved .invalid URL is a logical identifier, never fetched.
 // No arbitrary hosts, redirects, cookies, keys, or browser data.
 enum HLSRelayPolicy {
-    static let root = URL(string: "https://raw.githubusercontent.com/Prismlina/CastFlow/main/relay-sample/stream.m3u8")!
-    private static let prefix = "/Prismlina/CastFlow/main/relay-sample/"
+    static let root = URL(string: "https://castflow.invalid/relay-sample/stream.m3u8")!
+    private static let prefix = "/relay-sample/"
     enum Invalid: LocalizedError {
         case source, playlist
         var errorDescription: String? { "This test relay supports only the approved clear HLS sample and standard segment playlists." }
@@ -12,7 +12,7 @@ enum HLSRelayPolicy {
 
     static func allowed(_ url: URL) -> Bool {
         guard let c = URLComponents(url: url, resolvingAgainstBaseURL: true),
-              c.scheme == "https", c.host == "raw.githubusercontent.com", c.port == nil,
+              c.scheme == "https", c.host == "castflow.invalid", c.port == nil,
               c.user == nil, c.password == nil, c.query == nil, c.fragment == nil,
               c.percentEncodedPath.hasPrefix(prefix), !c.percentEncodedPath.contains("%"),
               !c.path.split(separator: "/").contains("..") else { return false }

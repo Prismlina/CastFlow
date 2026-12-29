@@ -15,6 +15,9 @@ targets:
       - path: CastFlow
         excludes:
           - Info.plist
+      - path: relay-sample
+        type: folder
+        buildPhase: resources
     info:
       path: CastFlow/Info.plist
       properties:
@@ -33,6 +36,7 @@ targets:
           - _CC1AD845._googlecast._tcp
         NSAppTransportSecurity:
           NSAllowsArbitraryLoadsInWebContent: true
+          NSAllowsLocalNetworking: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: be.castflow.personal

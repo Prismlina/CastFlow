@@ -170,12 +170,7 @@ struct ContentView: View {
                 Text("Test connection").font(.headline).padding(.top, 8)
                 sourceRow(.demo)
                 sourceRow(.relayDemo)
-                Button("Open HLS.js browser test") {
-                    var demo = URLComponents(string: "https://hlsjs.video-dev.org/demo/")!
-                    demo.queryItems = [URLQueryItem(name: "src", value: MediaSource.relayDemo.url.absoluteString)]
-                    if let url = demo.url { browser.go(url.absoluteString); tab = 0 }
-                }.buttonStyle(.bordered)
-                Text("HLS relay experiment: fetches segments of our original silent test pattern on demand. No browser stream extraction.").font(.caption).foregroundStyle(.secondary)
+                Text("HLS relay experiment: serves segments of our bundled original silent test pattern over local HTTP. No browser stream extraction.").font(.caption).foregroundStyle(.secondary)
                 Text(cast.status).font(.footnote).foregroundStyle(.secondary)
                 if !cast.receiverPlayback.isEmpty { Text(cast.receiverPlayback).font(.footnote).foregroundStyle(.secondary) }
             }.padding(20).frame(maxWidth: 560, alignment: .leading)

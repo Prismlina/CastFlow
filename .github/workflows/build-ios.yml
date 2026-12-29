@@ -24,7 +24,7 @@ jobs:
           /tmp/castflow-subtitle-tests
       - name: Test native HLS relay end-to-end (required)
         run: |
-          swiftc -D CASTFLOW_TEST CastFlow/HLSRelayPolicy.swift CastFlow/HLSRelayServer.swift CastFlow/MediaFileHTTP.swift CastFlow/SubtitleServer.swift CastFlow/SubtitleHTTP.swift tests/HLSSampleProbe.swift -o /tmp/castflow-hls-probe
+          swiftc -D CASTFLOW_TEST CastFlow/HLSRelayPolicy.swift CastFlow/HLSRelayServer.swift CastFlow/HLSFixtureOrigin.swift CastFlow/MediaFileHTTP.swift CastFlow/SubtitleServer.swift CastFlow/SubtitleHTTP.swift tests/HLSSampleProbe.swift -o /tmp/castflow-hls-probe
           /tmp/castflow-hls-probe
       - name: Generate project
         run: xcodegen generate
@@ -47,6 +47,10 @@ jobs:
           test -d dist/Payload/CastFlow.app/Frameworks
           test -f dist/Payload/CastFlow.app/detect.js
           test -f dist/Payload/CastFlow.app/ad-rules.json
+          test -f dist/Payload/CastFlow.app/relay-sample/stream.m3u8
+          for segment in segment00.ts segment01.ts segment02.ts segment03.ts; do
+            test -f "dist/Payload/CastFlow.app/relay-sample/$segment"
+          done
           cd dist
           /usr/bin/zip -qry CastFlow-unsigned.ipa Payload
           /usr/bin/unzip -t CastFlow-unsigned.ipa
